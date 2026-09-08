@@ -157,6 +157,42 @@ html, body {
   color: var(--text-muted);
 }
 
+.swap-row {
+  display: flex;
+  justify-content: center;
+  margin: -8px 0;
+}
+
+.btn-swap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.btn-swap:hover:not(:disabled) {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: #f5f7ff;
+  transform: rotate(180deg);
+}
+
+.btn-swap:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .folder-row {
   display: flex;
   gap: 8px;
