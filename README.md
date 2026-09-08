@@ -161,8 +161,8 @@ folder-diff/
 
 ## 🛠 技术栈
 
-- **Electron 32** - 跨平台桌面运行时
-- **electron-builder 25** - 应用打包（dmg/nsis/zip/portable）
+- **Electron 44** - 跨平台桌面运行时
+- **electron-builder 26** - 应用打包（dmg/nsis/zip/portable）
 - **Node.js crypto** - SHA-256 流式哈希
 - **Node.js fs.promises** - 异步文件操作
 - **自研 glob 引擎** - `.gitignore` 风格的规则匹配，零运行时依赖
