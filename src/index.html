@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="wNaDjeQkmqHEe6YZECXH0N">
+<head data-page-node-id="HjSVDv8A8Mnzd31uBc9CU6">
+  <meta charset="UTF-8" data-page-node-id="KYSRNkZjq6H98qtDLXOd6D" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" data-page-node-id="WB00jWz7d5brqTCBm2GkBO" />
+  <title>Folder Diff - 文件夹差异比对</title>
+  <link rel="stylesheet" href="styles.css" data-page-node-id="CjF6AiMzU1GiLMqK7oNaX3" />
+</head>
+<body data-page-node-id="XiJqFAdupU434vJcc9rqo9">
+  <div class="app" data-page-node-id="PgTR3WinGUplPSwxpOYzVM">
+    <!-- 顶部 -->
+    <header class="header" data-page-node-id="J9fis6Ppnktkhq6QnwEore">
+      <div class="header-left" data-page-node-id="FBvaNpFA7bzjtmM5GBJNKM">
+        <div class="logo" data-page-node-id="kei2vaJ8Xu0GL7M7xFuK29">📁</div>
+        <div data-page-node-id="F8c6RzyleCYp6IkJiZ2isC">
+          <h1 class="title" data-page-node-id="b7fxM3IhWDEgv29JITt1BQ">Folder Diff</h1>
+          <p class="subtitle" data-page-node-id="bvYAAZQFhmZdzTER0JnPXi">文件夹差异比对与同步工具</p>
+        </div>
+      </div>
+      <div class="header-right" data-page-node-id="Fms0pD6cMaaWziTvCP81af">
+        <button id="btn-reset" class="btn btn-ghost" type="button" title="重新开始" data-page-node-id="yGhSrXL5a6RxqcfNh6Pg0k">
+          <span data-page-node-id="wrXd8m2JNxMOyTzlqjH4g8">↻</span> 重置
+        </button>
+      </div>
+    </header>
+
+    <!-- 主体 -->
+    <main class="main" data-page-node-id="H67UQ9WklwIU2qbN7aAvYD">
+      <!-- 文件夹选择 -->
+      <section class="card folder-pickers" data-page-node-id="9FXKYN9zl1EHetgYNGqsTW">
+        <div class="folder-picker" data-page-node-id="okB9WITZn4CSbMLpnPPzP5">
+          <label class="folder-label" data-page-node-id="XOWIGHBjBHDjoAq0CRM7OY">
+            <span class="folder-tag folder-tag-1" data-page-node-id="vBPV2priMiKXlgRPD44DDn">源文件夹</span>
+            <span class="folder-hint" data-page-node-id="LG167CnkapT7qMfQ5BZGon">差异文件将从这里拷贝</span>
+          </label>
+          <div class="folder-row" data-page-node-id="fv1FI3Qah99pLUmauzOr5U">
+            <input id="dir1" type="text" placeholder="点击右侧按钮选择文件夹 1..." readonly data-page-node-id="BDFw7zH72wBVj7ptmXDnN6" />
+            <button id="btn-pick1" class="btn btn-primary" type="button" data-page-node-id="pTlZGJTscVu4tyFTHngALC">选择</button>
+          </div>
+        </div>
+
+        <div class="folder-picker" data-page-node-id="QHn55ZaYttAvL4DFsM6ZCS">
+          <label class="folder-label" data-page-node-id="Zpnd1HD3Cl1JEHj0jy4HKn">
+            <span class="folder-tag folder-tag-2" data-page-node-id="ccFOCrjk40YIIpWUjyoqpQ">目标文件夹</span>
+            <span class="folder-hint" data-page-node-id="WPosMocIZuUS5qBjpTMSMN">差异文件将拷贝到这里，保持原目录结构</span>
+          </label>
+          <div class="folder-row" data-page-node-id="oBojkf7qHV0gZ2dmyhZooB">
+            <input id="dir2" type="text" placeholder="点击右侧按钮选择文件夹 2..." readonly data-page-node-id="otlEYaeJelwJUcCihPPdGd" />
+            <button id="btn-pick2" class="btn btn-primary" type="button" data-page-node-id="ouHrio2mgzGQTpvevJ87uS">选择</button>
+          </div>
+        </div>
+
+        <div class="action-row" data-page-node-id="IRmyl2vvjR4sEsrNnWPaKu">
+          <button id="btn-compare" class="btn btn-accent" type="button" disabled data-page-node-id="Fnu6SpElBGWN3nh1Cy1AGb">
+            🔍 开始比对
+          </button>
+          <button id="btn-copy" class="btn btn-success" type="button" disabled data-page-node-id="tR4zaGOAXpDgATLTH5RAJW">
+            📋 拷贝差异文件
+          </button>
+        </div>
+      </section>
+
+      <!-- 状态/进度条 -->
+      <section class="card status-card" data-page-node-id="k26JRVmYk6O4WA66ASsoTa">
+        <div class="status-row" data-page-node-id="hHPUdIwlmT3WS0S7bMGEQ3">
+          <span id="status-icon" class="status-icon" data-page-node-id="mC5CfTOTpVmZgIBBPwz5sK">⏸</span>
+          <span id="status-text" class="status-text" data-page-node-id="6Z4DfHrunXbv8Gww8LxwKo">请选择两个文件夹后开始比对</span>
+        </div>
+        <div class="progress-bar" data-page-node-id="3LEm9yGOuZWS02prrk8o2o">
+          <div id="progress-fill" class="progress-fill" data-page-node-id="oYFjydBF29AHMFwqMt7tYv"></div>
+        </div>
+        <div id="progress-info" class="progress-info" data-page-node-id="t8jeFsKmSuwJGXYm03KG5n"></div>
+      </section>
+
+      <!-- 差异文件列表 -->
+      <section class="card diff-card" data-page-node-id="DEEXSDpJ4Xf5IIYEmJvXGm">
+        <div class="card-header" data-page-node-id="SobEzxstZr9OFpeQ5Ran9l">
+          <h2 class="card-title" data-page-node-id="tlBeDT831coQ3YXCCiwvSU">差异文件列表</h2>
+          <div class="diff-stats" data-page-node-id="zftOqUzchqSxXia7mWhJpu">
+            <span class="stat stat-total" data-page-node-id="4nGAcy0Bf9TYrAQN2SF56c">
+              <span class="stat-label" data-page-node-id="PojQLj3tHZQYLa1ER3DyHK">总计</span>
+              <span id="stat-total" class="stat-value" data-page-node-id="XV4pOCXZSzCVUO9hEbBJ5a">0</span>
+            </span>
+            <span class="stat stat-missing" data-page-node-id="tUKOp8P0tKXH9mYFamGioH">
+              <span class="stat-label" data-page-node-id="Ryk8j17h95z71DLT5h6VWF">缺失</span>
+              <span id="stat-missing" class="stat-value" data-page-node-id="2BBFCERRsNXBBXV1Cq0PQf">0</span>
+            </span>
+            <span class="stat stat-changed" data-page-node-id="yYzBkUwuFQnqoyZ1s885hW">
+              <span class="stat-label" data-page-node-id="ks19XUYAPchS9lSDt3VFBx">内容不同</span>
+              <span id="stat-changed" class="stat-value" data-page-node-id="xeYxV1PxPQ3vlQ7PwEfNHH">0</span>
+            </span>
+          </div>
+        </div>
+
+        <div id="diff-list" class="diff-list" data-page-node-id="L42BSkTObM15PAMZTLqZE6">
+          <div class="empty-state" data-page-node-id="KYSjMYp2OclZjQs5dvor7j">
+            <div class="empty-icon" data-page-node-id="Thjc16g6urwKw093AcSjmI">📂</div>
+            <p data-page-node-id="KjrjCdH1q2UPaFUFIGRI9Z">暂无差异文件</p>
+            <p class="empty-hint" data-page-node-id="weHTJI9ysXmc7HAg9LsyCP">选择两个文件夹后点击"开始比对"</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 最终汇总 -->
+      <section id="summary-card" class="card summary-card hidden" data-page-node-id="GJzVl1hXkDYovRhLYIX7pu">
+        <h2 class="card-title" data-page-node-id="ALFKkHEEckFxdqK7EgPNww">📊 拷贝结果汇总</h2>
+        <div class="summary-grid" data-page-node-id="wSHUHYhEpRnul0tmkFCshU">
+          <div class="summary-item summary-success" data-page-node-id="VrWcjj1EojQxaNVj5eLIqj">
+            <div class="summary-label" data-page-node-id="33KxD0oDESOXlXngjdSqYI">成功</div>
+            <div id="summary-success" class="summary-value" data-page-node-id="YwN5C9CIDfE38BofUpEJPx">0</div>
+          </div>
+          <div class="summary-item summary-failed" data-page-node-id="1cY5UHXBGsDVU7KbwzpXnI">
+            <div class="summary-label" data-page-node-id="FKoXCwdI5OpYjJmbnlqILp">失败</div>
+            <div id="summary-failed" class="summary-value" data-page-node-id="LqTJqRMVZJkdztL2DuBJek">0</div>
+          </div>
+          <div class="summary-item summary-total" data-page-node-id="7EFfGZpvzTNxRSqaJHzLAi">
+            <div class="summary-label" data-page-node-id="AdGG5vUrbFcgjzl3FyAM9x">处理总数</div>
+            <div id="summary-total" class="summary-value" data-page-node-id="0FJ6DPnkqBG0yTaWboXv7H">0</div>
+          </div>
+        </div>
+        <div class="summary-actions" data-page-node-id="7RI4MxoZdANLnLHYSjihwG">
+          <button id="btn-open-target" class="btn btn-ghost" type="button" data-page-node-id="TZb8ajLBSgOoYRGK9qCW4E">
+            📂 在文件管理器中打开目标文件夹
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer" data-page-node-id="lA1nHG39uOJxT5FySKgNq9">
+      <span data-page-node-id="8iJ9Lusz1CXe7PH60NlA5u">Folder Diff v1.0 · 基于 SHA-256 内容哈希比对</span>
+    </footer>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
