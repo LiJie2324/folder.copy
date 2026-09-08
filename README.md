@@ -95,7 +95,7 @@ npm run build:all
 
 ### 规则来源优先级（用户可手动选择）：
 
-1. **内置默认** - 应用启动时加载的默认规则（`.git/`、`node_modules/`、`.DS_Store`、`*.log`、`dist/`、`build/` 等）
+1. **内置默认** - 应用启动时加载的默认规则（覆盖 IDE 配置、.NET/Java/Python 构建产物、日志与临时文件、依赖缓存、环境变量等）
 2. **源文件夹 `.folderdiffignore`** - 在源文件夹根目录创建 `.folderdiffignore` 文件，类 `.gitignore` 语法
 3. **自定义** - 在 UI 中直接编辑规则，立即生效
 
