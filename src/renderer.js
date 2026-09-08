@@ -21,6 +21,7 @@ const el = {
   dir2: $('dir2'),
   btnPick1: $('btn-pick1'),
   btnPick2: $('btn-pick2'),
+  btnSwap: $('btn-swap'),
   btnCompare: $('btn-compare'),
   btnCopy: $('btn-copy'),
   btnDeleteExtras: $('btn-delete-extras'),
@@ -92,6 +93,7 @@ function setBusy(busy) {
   window.__busy = busy;
   el.btnPick1.disabled = busy;
   el.btnPick2.disabled = busy;
+  el.btnSwap.disabled = busy;
   updateButtons();
 }
 
@@ -131,6 +133,39 @@ el.btnPick2.addEventListener('click', async () => {
     setStatus('📁', `已选择目标文件夹：${path}`);
     updateButtons();
   }
+});
+
+// ---------- 互换源/目标文件夹 ----------
+el.btnSwap.addEventListener('click', () => {
+  if (window.__busy) return;
+  if (!state.dir1 && !state.dir2) {
+    setStatus('ℹ️', '尚未选择文件夹，无法互换');
+    return;
+  }
+
+  // 交换两个文件夹路径
+  const tmp = state.dir1;
+  state.dir1 = state.dir2;
+  state.dir2 = tmp;
+  el.dir1.value = state.dir1 || '';
+  el.dir2.value = state.dir2 || '';
+
+  // 方向反转，之前的比对结果全部失效，清空
+  state.diffs = [];
+  state.extras = [];
+  state.copyResults = null;
+  state.deleteResults = null;
+  el.summaryCard.classList.add('hidden');
+  renderDiffList();
+  updateDiffStats();
+  resetProgress();
+
+  if (state.dir1 && state.dir2) {
+    setStatus('🔄', '已互换源/目标文件夹，请重新比对');
+  } else {
+    setStatus('🔄', '已互换（请补选缺失的文件夹）');
+  }
+  updateButtons();
 });
 
 // ---------- 比对 ----------
