@@ -393,10 +393,19 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
       }
     }
 
+    // 3) 检测多余文件：目标中有但源中没有的
+    const extras = [];
+    for (const [rel, abs2] of map2.entries()) {
+      if (!map1.has(rel)) {
+        extras.push({ relPath: rel, absTarget: abs2 });
+      }
+    }
+
     sendProgress('compare', {
       phase: 'done',
-      message: `比对完成，发现 ${diffs.length} 个差异文件`,
-      diffCount: diffs.length
+      message: `比对完成：${diffs.length} 个差异文件（源→目标），${extras.length} 个多余文件（仅目标存在）`,
+      diffCount: diffs.length,
+      extraCount: extras.length
     });
 
     // 合并两边跳过项去重
@@ -406,9 +415,11 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
 
     return {
       diffs,
+      extras,
       total1: map1.size,
       total2: map2.size,
       diffCount: diffs.length,
+      extraCount: extras.length,
       skippedCount: skippedSet.size,
       ruleCount: ignoreRules.length
     };
@@ -464,6 +475,61 @@ ipcMain.handle('diff:copy', async (_event, { dir2, diffs }) => {
     sendProgress('copy', {
       phase: 'done',
       message: `拷贝完成：成功 ${successCount}，失败 ${failCount}`,
+      successCount,
+      failCount
+    });
+
+    return { successCount, failCount, results };
+  } finally {
+    isBusy = false;
+  }
+});
+
+// 删除多余文件（移入回收站，可恢复）
+ipcMain.handle('diff:deleteExtras', async (_event, { extras }) => {
+  if (isBusy) throw new Error('任务进行中，请稍候');
+  if (!Array.isArray(extras) || extras.length === 0) {
+    return { successCount: 0, failCount: 0, results: [] };
+  }
+
+  const { shell } = require('electron');
+  isBusy = true;
+  try {
+    const results = [];
+    let successCount = 0;
+    let failCount = 0;
+    const total = extras.length;
+
+    for (let i = 0; i < extras.length; i++) {
+      const { absTarget, relPath } = extras[i];
+      let status = 'success';
+      let errorMsg = null;
+
+      try {
+        // 移入系统回收站（macOS 废纸篓 / Windows 回收站），可恢复
+        await shell.trashItem(absTarget);
+        successCount++;
+      } catch (err) {
+        status = 'failed';
+        errorMsg = err.message;
+        failCount++;
+      }
+
+      results.push({ relPath, status, error: errorMsg });
+
+      sendProgress('delete', {
+        phase: 'progress',
+        processed: i + 1,
+        total,
+        successCount,
+        failCount,
+        currentFile: relPath
+      });
+    }
+
+    sendProgress('delete', {
+      phase: 'done',
+      message: `删除完成：成功 ${successCount}，失败 ${failCount}`,
       successCount,
       failCount
     });

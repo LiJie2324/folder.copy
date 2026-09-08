@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('api', {
   copyDiffs: (dir2, diffs) =>
     ipcRenderer.invoke('diff:copy', { dir2, diffs }),
 
+  // 删除多余文件（目标独有，移入回收站）
+  deleteExtras: (extras) =>
+    ipcRenderer.invoke('diff:deleteExtras', { extras }),
+
   // 在文件管理器中打开
   openFolder: (folderPath) =>
     ipcRenderer.invoke('shell:openFolder', folderPath),

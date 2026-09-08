@@ -7,7 +7,9 @@ const state = {
   dir1: null,
   dir2: null,
   diffs: [],
+  extras: [],
   copyResults: null,
+  deleteResults: null,
   ignoreRulesText: '',
   ignoreSource: '内置默认',  // '内置默认' | '源文件夹' | '自定义'
   ignoreExpanded: false
@@ -21,6 +23,7 @@ const el = {
   btnPick2: $('btn-pick2'),
   btnCompare: $('btn-compare'),
   btnCopy: $('btn-copy'),
+  btnDeleteExtras: $('btn-delete-extras'),
   btnReset: $('btn-reset'),
   btnOpenTarget: $('btn-open-target'),
   statusIcon: $('status-icon'),
@@ -31,7 +34,9 @@ const el = {
   statTotal: $('stat-total'),
   statMissing: $('stat-missing'),
   statChanged: $('stat-changed'),
+  statExtra: $('stat-extra'),
   summaryCard: $('summary-card'),
+  summaryTitle: $('summary-title'),
   summarySuccess: $('summary-success'),
   summaryFailed: $('summary-failed'),
   summaryTotal: $('summary-total'),
@@ -80,6 +85,7 @@ function updateButtons() {
   const ready = state.dir1 && state.dir2 && state.dir1 !== state.dir2;
   el.btnCompare.disabled = !ready || (window.__busy === true);
   el.btnCopy.disabled = !state.diffs.length || (window.__busy === true);
+  el.btnDeleteExtras.disabled = !state.extras.length || (window.__busy === true);
 }
 
 function setBusy(busy) {
@@ -97,7 +103,9 @@ el.btnPick1.addEventListener('click', async () => {
     el.dir1.value = path;
     // 重置之前的比对结果
     state.diffs = [];
+    state.extras = [];
     state.copyResults = null;
+    state.deleteResults = null;
     el.summaryCard.classList.add('hidden');
     renderDiffList();
     updateDiffStats();
@@ -113,7 +121,9 @@ el.btnPick2.addEventListener('click', async () => {
     state.dir2 = path;
     el.dir2.value = path;
     state.diffs = [];
+    state.extras = [];
     state.copyResults = null;
+    state.deleteResults = null;
     el.summaryCard.classList.add('hidden');
     renderDiffList();
     updateDiffStats();
@@ -138,15 +148,19 @@ el.btnCompare.addEventListener('click', async () => {
   try {
     const data = await window.api.compareFolders(state.dir1, state.dir2, state.ignoreRulesText);
     state.diffs = data.diffs;
+    state.extras = data.extras || [];
     state.copyResults = null;
+    state.deleteResults = null;
     el.summaryCard.classList.add('hidden');
     renderDiffList();
     updateDiffStats();
     const skipMsg = data.skippedCount > 0 ? `，忽略 ${data.skippedCount} 项` : '';
-    setProgress(100, `扫描 ${data.total1} / ${data.total2} 个文件${skipMsg}，发现 ${data.diffCount} 个差异`);
-    setStatus(data.diffCount > 0 ? '⚠️' : '✅',
-      data.diffCount > 0
-        ? `发现 ${data.diffCount} 个差异文件${skipMsg}`
+    const extraMsg = data.extraCount > 0 ? `，${data.extraCount} 个多余文件（仅目标存在）` : '';
+    setProgress(100, `扫描 ${data.total1} / ${data.total2} 个文件${skipMsg}，发现 ${data.diffCount} 个差异${extraMsg}`);
+    const hasDiff = data.diffCount > 0 || data.extraCount > 0;
+    setStatus(hasDiff ? '⚠️' : '✅',
+      hasDiff
+        ? `发现 ${data.diffCount} 个差异文件、${data.extraCount} 个多余文件${skipMsg}`
         : '🎉 两个文件夹完全一致');
   } catch (err) {
     setStatus('❌', `比对失败：${err.message}`);
@@ -176,12 +190,43 @@ el.btnCopy.addEventListener('click', async () => {
     const result = await window.api.copyDiffs(state.dir2, state.diffs);
     state.copyResults = result;
     renderDiffList(); // 更新每项的拷贝状态
-    showSummary(result);
+    showSummary(result, '📊 拷贝结果汇总');
     setProgress(100, `成功 ${result.successCount}，失败 ${result.failCount}`);
     setStatus(result.failCount === 0 ? '✅' : '⚠️',
       `拷贝完成：成功 ${result.successCount}，失败 ${result.failCount}`);
   } catch (err) {
     setStatus('❌', `拷贝失败：${err.message}`);
+  } finally {
+    setBusy(false);
+  }
+});
+
+// ---------- 删除多余文件 ----------
+el.btnDeleteExtras.addEventListener('click', async () => {
+  if (!state.extras.length) return;
+
+  // 二次确认（危险操作）
+  const ok = confirm(
+    `即将删除 ${state.extras.length} 个多余文件（仅存在于目标文件夹，源文件夹中没有）。\n\n` +
+    `目标：${state.dir2}\n\n` +
+    `⚠️ 文件将被移入系统回收站（可恢复），是否继续？`
+  );
+  if (!ok) return;
+
+  setBusy(true);
+  setStatus('🗑', '正在删除多余文件...', true);
+  setProgress(0, '准备删除...');
+
+  try {
+    const result = await window.api.deleteExtras(state.extras);
+    state.deleteResults = result;
+    renderDiffList(); // 更新每项的删除状态
+    showSummary(result, '🗑 删除结果汇总');
+    setProgress(100, `成功 ${result.successCount}，失败 ${result.failCount}`);
+    setStatus(result.failCount === 0 ? '✅' : '⚠️',
+      `删除完成：成功 ${result.successCount}，失败 ${result.failCount}`);
+  } catch (err) {
+    setStatus('❌', `删除失败：${err.message}`);
   } finally {
     setBusy(false);
   }
@@ -195,7 +240,9 @@ function resetAll() {
   state.dir1 = null;
   state.dir2 = null;
   state.diffs = [];
+  state.extras = [];
   state.copyResults = null;
+  state.deleteResults = null;
   el.dir1.value = '';
   el.dir2.value = '';
   el.summaryCard.classList.add('hidden');
@@ -208,7 +255,8 @@ function resetAll() {
 
 // ---------- 渲染差异列表 ----------
 function renderDiffList() {
-  if (!state.diffs.length) {
+  const totalItems = state.diffs.length + state.extras.length;
+  if (totalItems === 0) {
     el.diffList.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">📂</div>
@@ -224,44 +272,69 @@ function renderDiffList() {
   if (state.copyResults && state.copyResults.results) {
     state.copyResults.results.forEach((r) => copyMap.set(r.relPath, r));
   }
+  // 删除结果索引：relPath -> { status, error }
+  const deleteMap = new Map();
+  if (state.deleteResults && state.deleteResults.results) {
+    state.deleteResults.results.forEach((r) => deleteMap.set(r.relPath, r));
+  }
 
-  const html = state.diffs.map((d) => {
+  // 正向差异（源 → 目标拷贝）
+  const diffHtml = state.diffs.map((d) => {
     const reasonClass =
       d.reason === '缺失' ? 'diff-reason-missing' :
       d.reason === '内容不同' ? 'diff-reason-changed' :
       'diff-reason-failed';
     const copyResult = copyMap.get(d.relPath);
-    let copyStatusHtml = '';
+    let statusHtml = '';
     if (copyResult) {
-      if (copyResult.status === 'success') {
-        copyStatusHtml = '<span class="diff-status diff-status-success">✓ 已拷贝</span>';
-      } else {
-        copyStatusHtml = `<span class="diff-status diff-status-failed" title="${escapeHtml(copyResult.error || '')}">✕ 失败</span>`;
-      }
+      statusHtml = copyResult.status === 'success'
+        ? '<span class="diff-status diff-status-success">✓ 已拷贝</span>'
+        : `<span class="diff-status diff-status-failed" title="${escapeHtml(copyResult.error || '')}">✕ 失败</span>`;
     }
     return `
       <div class="diff-item">
         <span class="diff-reason ${reasonClass}">${escapeHtml(d.reason)}</span>
         <span class="diff-path" title="${escapeHtml(d.relPath)}">${escapeHtml(d.relPath)}</span>
-        ${copyStatusHtml}
+        ${statusHtml}
       </div>
     `;
-  }).join('');
+  });
 
-  el.diffList.innerHTML = html;
+  // 反向差异（仅目标存在，将被删除）
+  const extraHtml = state.extras.map((d) => {
+    const deleteResult = deleteMap.get(d.relPath);
+    let statusHtml = '';
+    if (deleteResult) {
+      statusHtml = deleteResult.status === 'success'
+        ? '<span class="diff-status diff-status-success">✓ 已删除</span>'
+        : `<span class="diff-status diff-status-failed" title="${escapeHtml(deleteResult.error || '')}">✕ 失败</span>`;
+    }
+    return `
+      <div class="diff-item">
+        <span class="diff-reason diff-reason-extra">多余</span>
+        <span class="diff-path" title="${escapeHtml(d.relPath)}">${escapeHtml(d.relPath)}</span>
+        ${statusHtml}
+      </div>
+    `;
+  });
+
+  el.diffList.innerHTML = diffHtml.concat(extraHtml).join('');
 }
 
 function updateDiffStats() {
-  const total = state.diffs.length;
+  const total = state.diffs.length + state.extras.length;
   const missing = state.diffs.filter((d) => d.reason === '缺失').length;
   const changed = state.diffs.filter((d) => d.reason === '内容不同').length;
+  const extra = state.extras.length;
   el.statTotal.textContent = total;
   el.statMissing.textContent = missing;
   el.statChanged.textContent = changed;
+  el.statExtra.textContent = extra;
 }
 
-function showSummary(result) {
+function showSummary(result, title) {
   el.summaryCard.classList.remove('hidden');
+  if (title) el.summaryTitle.textContent = title;
   el.summarySuccess.textContent = result.successCount;
   el.summaryFailed.textContent = result.failCount;
   el.summaryTotal.textContent = result.successCount + result.failCount;
@@ -295,6 +368,13 @@ window.api.onProgress((data) => {
     if (phase === 'progress') {
       const pct = data.total > 0 ? (data.processed / data.total) * 100 : 0;
       setProgress(pct, `拷贝 ${data.processed} / ${data.total}：${data.currentFile || ''}`);
+    } else if (phase === 'done') {
+      setProgress(100, data.message || '');
+    }
+  } else if (stage === 'delete') {
+    if (phase === 'progress') {
+      const pct = data.total > 0 ? (data.processed / data.total) * 100 : 0;
+      setProgress(pct, `删除 ${data.processed} / ${data.total}：${data.currentFile || ''}`);
     } else if (phase === 'done') {
       setProgress(100, data.message || '');
     }
