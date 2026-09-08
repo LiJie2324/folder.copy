@@ -6,9 +6,9 @@ contextBridge.exposeInMainWorld('api', {
   // 选择目录
   selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
 
-  // 比对文件夹
-  compareFolders: (dir1, dir2) =>
-    ipcRenderer.invoke('diff:compare', { dir1, dir2 }),
+  // 比对文件夹（传入 ignoreRulesText 字符串）
+  compareFolders: (dir1, dir2, ignoreRulesText) =>
+    ipcRenderer.invoke('diff:compare', { dir1, dir2, ignoreRulesText }),
 
   // 拷贝差异文件
   copyDiffs: (dir2, diffs) =>
@@ -17,6 +17,17 @@ contextBridge.exposeInMainWorld('api', {
   // 在文件管理器中打开
   openFolder: (folderPath) =>
     ipcRenderer.invoke('shell:openFolder', folderPath),
+
+  // 获取默认忽略规则文本
+  getDefaultIgnoreRules: () => ipcRenderer.invoke('ignore:getDefault'),
+
+  // 从源文件夹读取 .folderdiffignore（不存在返回 null）
+  loadIgnoreFromFolder: (folderPath) =>
+    ipcRenderer.invoke('ignore:loadFromFolder', folderPath),
+
+  // 保存忽略规则到源文件夹
+  saveIgnoreToFolder: (folderPath, content) =>
+    ipcRenderer.invoke('ignore:saveToFolder', { folderPath, content }),
 
   // 监听进度事件
   onProgress: (callback) => {

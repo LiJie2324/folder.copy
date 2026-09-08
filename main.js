@@ -118,9 +118,157 @@ function hashFile(absPath) {
   });
 }
 
-/** 递归遍历目录，返回相对路径 -> 绝对路径的映射 */
-async function walkDir(rootDir) {
+/**
+ * 默认忽略规则（首次启动时内置）
+ * 类 .gitignore 语法
+ */
+const DEFAULT_IGNORE_RULES = `# Folder Diff 默认忽略规则
+# 语法说明：
+#   #      - 注释行
+#   *      - 匹配除 / 外的任意字符
+#   **     - 匹配任意字符（含 /）
+#   ?      - 匹配除 / 外的一个字符
+#   [abc]  - 字符集
+#   /开头  - 锚定到源文件夹根目录
+#   /结尾  - 仅匹配目录
+
+# 版本控制
+.git/
+.svn/
+.hg/
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+out/
+target/
+
+# 系统临时文件
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# 日志
+*.log
+logs/
+
+# IDE / 编辑器
+.vscode/
+.idea/
+*.iml
+
+# 自身配置文件（避免干扰比对）
+.folderdiffignore
+`;
+
+/**
+ * 解析规则文本：去掉注释、空行、修剪空白
+ */
+function parseIgnoreRules(text) {
+  if (!text) return [];
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+}
+
+/**
+ * 将 .gitignore 风格的 glob 转换为正则表达式
+ */
+function globToRegex(pattern) {
+  let p = pattern;
+  let dirOnly = false;
+  let anchored = false;
+
+  // 末尾 / 表示仅匹配目录
+  if (p.endsWith('/')) {
+    dirOnly = true;
+    p = p.slice(0, -1);
+  }
+
+  // 开头 / 表示锚定到根目录
+  if (p.startsWith('/')) {
+    anchored = true;
+    p = p.slice(1);
+  }
+
+  // 转换 glob 为正则源字符串
+  let regexStr = '';
+  let i = 0;
+  while (i < p.length) {
+    const c = p[i];
+
+    if (c === '*') {
+      if (p[i + 1] === '*') {
+        // ** 匹配任意字符（含 /）
+        // 跳过 /**
+        if (p[i + 2] === '/') i += 3;
+        else i += 2;
+        regexStr += '.*';
+      } else {
+        // * 匹配除 / 外的任意字符
+        regexStr += '[^/]*';
+        i++;
+      }
+    } else if (c === '?') {
+      regexStr += '[^/]';
+      i++;
+    } else if (c === '[') {
+      // 字符集：保留原始形式作为正则
+      const end = p.indexOf(']', i);
+      if (end === -1) {
+        regexStr += '\\[';
+        i++;
+      } else {
+        regexStr += p.substring(i, end + 1);
+        i = end + 1;
+      }
+    } else if ('.+^$()|{}\\!'.includes(c)) {
+      // 需要转义的特殊字符
+      regexStr += '\\' + c;
+      i++;
+    } else {
+      regexStr += c;
+      i++;
+    }
+  }
+
+  // 锚定处理
+  if (anchored) {
+    regexStr = '^' + regexStr + '$';
+  } else {
+    // 非锚定规则：匹配任意层级中的同名路径
+    regexStr = '(^|/)' + regexStr + '(/.*)?$';
+  }
+
+  return { regex: new RegExp(regexStr), dirOnly };
+}
+
+/**
+ * 检查路径是否被忽略规则匹配
+ */
+function isPathIgnored(relPath, isDir, rules) {
+  if (!rules || rules.length === 0) return false;
+  const normalized = relPath.split(path.sep).join('/');
+  for (const rule of rules) {
+    const { regex, dirOnly } = globToRegex(rule);
+    if (dirOnly && !isDir) continue;
+    if (regex.test(normalized)) return true;
+  }
+  return false;
+}
+
+/** 递归遍历目录，返回相对路径 -> 绝对路径的映射（应用忽略规则） */
+async function walkDir(rootDir, ignoreRules = []) {
   const result = new Map();
+  const skipped = [];
+
   async function walk(current, relBase) {
     let entries;
     try {
@@ -131,15 +279,23 @@ async function walkDir(rootDir) {
     for (const entry of entries) {
       const abs = path.join(current, entry.name);
       const rel = relBase ? path.join(relBase, entry.name) : entry.name;
-      if (entry.isDirectory()) {
+      const isDir = entry.isDirectory();
+
+      if (isPathIgnored(rel, isDir, ignoreRules)) {
+        skipped.push({ relPath: rel, isDir });
+        continue;
+      }
+
+      if (isDir) {
         await walk(abs, rel);
       } else if (entry.isFile()) {
         result.set(rel, abs);
       }
-      // 符号链接等忽略，避免循环
     }
   }
   await walk(rootDir, '');
+
+  result.skipped = skipped;
   return result;
 }
 
@@ -163,27 +319,29 @@ ipcMain.handle('dialog:selectFolder', async () => {
 });
 
 // 比对文件夹
-ipcMain.handle('diff:compare', async (_event, { dir1, dir2 }) => {
+ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) => {
   if (isBusy) throw new Error('任务进行中，请稍候');
   if (!dir1 || !dir2) throw new Error('请先选择两个文件夹');
   if (dir1 === dir2) throw new Error('两个文件夹不能相同');
 
+  const ignoreRules = parseIgnoreRules(ignoreRulesText || '');
+
   isBusy = true;
   try {
-    // 1) 扫描
+    // 1) 扫描（应用忽略规则）
     sendProgress('scan', { phase: 'start', message: '正在扫描文件夹 1...' });
-    const map1 = await walkDir(dir1);
+    const map1 = await walkDir(dir1, ignoreRules);
     sendProgress('scan', {
       phase: 'progress',
-      message: `文件夹 1 扫描完成，共 ${map1.size} 个文件`,
+      message: `文件夹 1 扫描完成，共 ${map1.size} 个文件（忽略 ${map1.skipped.length} 项）`,
       count: map1.size
     });
 
     sendProgress('scan', { phase: 'progress', message: '正在扫描文件夹 2...' });
-    const map2 = await walkDir(dir2);
+    const map2 = await walkDir(dir2, ignoreRules);
     sendProgress('scan', {
       phase: 'progress',
-      message: `文件夹 2 扫描完成，共 ${map2.size} 个文件`,
+      message: `文件夹 2 扫描完成，共 ${map2.size} 个文件（忽略 ${map2.skipped.length} 项）`,
       count: map2.size
     });
 
@@ -241,11 +399,18 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2 }) => {
       diffCount: diffs.length
     });
 
+    // 合并两边跳过项去重
+    const skippedSet = new Set();
+    map1.skipped.forEach((s) => skippedSet.add(s.relPath));
+    map2.skipped.forEach((s) => skippedSet.add(s.relPath));
+
     return {
       diffs,
       total1: map1.size,
       total2: map2.size,
-      diffCount: diffs.length
+      diffCount: diffs.length,
+      skippedCount: skippedSet.size,
+      ruleCount: ignoreRules.length
     };
   } finally {
     isBusy = false;
@@ -314,4 +479,40 @@ ipcMain.handle('shell:openFolder', async (_event, folderPath) => {
   if (!folderPath) return false;
   const { shell } = require('electron');
   return shell.openPath(folderPath);
+});
+
+// ---------- 忽略规则相关 IPC ----------
+
+const IGNORE_FILE_NAME = '.folderdiffignore';
+
+/** 获取默认规则文本 */
+ipcMain.handle('ignore:getDefault', async () => {
+  return DEFAULT_IGNORE_RULES;
+});
+
+/** 从源文件夹读取 .folderdiffignore（不存在则返回 null） */
+ipcMain.handle('ignore:loadFromFolder', async (_event, folderPath) => {
+  if (!folderPath) throw new Error('文件夹路径为空');
+  const ignoreFile = path.join(folderPath, IGNORE_FILE_NAME);
+  try {
+    const stat = await fsp.stat(ignoreFile);
+    if (!stat.isFile()) return null;
+    const content = await fsp.readFile(ignoreFile, 'utf-8');
+    return content;
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new Error(`读取忽略规则失败: ${err.message}`);
+  }
+});
+
+/** 保存规则到源文件夹的 .folderdiffignore */
+ipcMain.handle('ignore:saveToFolder', async (_event, { folderPath, content }) => {
+  if (!folderPath) throw new Error('文件夹路径为空');
+  const ignoreFile = path.join(folderPath, IGNORE_FILE_NAME);
+  try {
+    await fsp.writeFile(ignoreFile, content || '', 'utf-8');
+    return { success: true, path: ignoreFile };
+  } catch (err) {
+    throw new Error(`保存忽略规则失败: ${err.message}`);
+  }
 });

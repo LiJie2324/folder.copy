@@ -73,6 +73,63 @@
         <div id="progress-info" class="progress-info" data-page-node-id="t8jeFsKmSuwJGXYm03KG5n"></div>
       </section>
 
+      <!-- 忽略规则 -->
+      <section class="card ignore-card" data-page-node-id="IGN-CARD-001">
+        <div class="card-header ignore-header" id="ignore-header" data-page-node-id="IGN-HDR-001">
+          <div class="ignore-title-row" data-page-node-id="IGN-TR-001">
+            <h2 class="card-title" data-page-node-id="IGN-TTL-001">
+              <span class="ignore-icon" data-page-node-id="IGN-ICN-001">🚫</span>
+              忽略规则
+            </h2>
+            <span class="ignore-badge" id="ignore-badge" data-page-node-id="IGN-BDG-001" title="当前有效规则数">0 条</span>
+            <span class="ignore-source" id="ignore-source" data-page-node-id="IGN-SRC-001" title="规则来源"></span>
+          </div>
+          <div class="ignore-header-actions" data-page-node-id="IGN-HA-001">
+            <button id="btn-ignore-toggle" class="btn btn-ghost btn-sm" type="button" data-page-node-id="IGN-TGL-001">
+              <span id="ignore-toggle-icon" data-page-node-id="IGN-TI-001">▼</span>
+              <span id="ignore-toggle-text" data-page-node-id="IGN-TT-001">展开</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="ignore-body" class="ignore-body hidden" data-page-node-id="IGN-BDY-001">
+          <p class="ignore-hint" data-page-node-id="IGN-HNT-001">
+            使用类 <code data-page-node-id="IGN-CD-001">.gitignore</code> 语法，每行一条规则。匹配的文件/目录不会被比对，也不会被拷贝。
+            修改后立即生效，下次比对时使用新规则。
+          </p>
+          <div class="ignore-presets" data-page-node-id="IGN-PRS-001">
+            <span class="preset-label" data-page-node-id="IGN-PL-001">快速预设：</span>
+            <button class="preset-btn" data-preset="git" type="button" data-page-node-id="IGN-PB-001">+ .git/</button>
+            <button class="preset-btn" data-preset="node_modules" type="button" data-page-node-id="IGN-PB-002">+ node_modules/</button>
+            <button class="preset-btn" data-preset="ds_store" type="button" data-page-node-id="IGN-PB-003">+ .DS_Store</button>
+            <button class="preset-btn" data-preset="logs" type="button" data-page-node-id="IGN-PB-004">+ *.log</button>
+            <button class="preset-btn" data-preset="build" type="button" data-page-node-id="IGN-PB-005">+ dist/ build/</button>
+            <button class="preset-btn" data-preset="ide" type="button" data-page-node-id="IGN-PB-006">+ .vscode/ .idea/</button>
+          </div>
+          <textarea
+            id="ignore-textarea"
+            class="ignore-textarea"
+            spellcheck="false"
+            placeholder="# 每行一条规则&#10;# 示例：&#10;#   *.log&#10;#   node_modules/&#10;#   /dist"
+            data-page-node-id="IGN-TA-001"
+          ></textarea>
+          <div class="ignore-actions" data-page-node-id="IGN-ACT-001">
+            <button id="btn-ignore-default" class="btn btn-ghost" type="button" data-page-node-id="IGN-BTN-001">
+              🔄 加载默认规则
+            </button>
+            <button id="btn-ignore-load" class="btn btn-ghost" type="button" data-page-node-id="IGN-BTN-002">
+              📂 从源文件夹加载
+            </button>
+            <button id="btn-ignore-save" class="btn btn-primary" type="button" data-page-node-id="IGN-BTN-003">
+              💾 保存到源文件夹
+            </button>
+            <button id="btn-ignore-clear" class="btn btn-ghost" type="button" data-page-node-id="IGN-BTN-004">
+              ✕ 清空
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- 差异文件列表 -->
       <section class="card diff-card" data-page-node-id="DEEXSDpJ4Xf5IIYEmJvXGm">
         <div class="card-header" data-page-node-id="SobEzxstZr9OFpeQ5Ran9l">

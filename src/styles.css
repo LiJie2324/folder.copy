@@ -528,3 +528,149 @@ html, body {
 .status-icon.busy {
   animation: pulse 1.2s infinite;
 }
+
+/* ---------- Ignore Card ---------- */
+.ignore-card {
+  padding: 14px 20px;
+}
+
+.ignore-header {
+  margin-bottom: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ignore-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ignore-icon {
+  margin-right: 4px;
+}
+
+.ignore-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  background: #ede9fe;
+  color: #6d28d9;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ignore-source {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ignore-header-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.ignore-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+
+.ignore-body.hidden {
+  display: none;
+}
+
+.ignore-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  line-height: 1.6;
+}
+
+.ignore-hint code {
+  background: #f3f4f6;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--accent);
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+}
+
+.ignore-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.preset-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+
+.preset-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.preset-btn:hover {
+  background: #f5f3ff;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ignore-textarea {
+  width: 100%;
+  min-height: 140px;
+  max-height: 280px;
+  padding: 10px 12px;
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: #fafafa;
+  color: var(--text);
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.ignore-textarea:focus {
+  border-color: var(--accent);
+  background: #fff;
+}
+
+.ignore-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.ignore-actions .btn {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* 折叠态：让卡片更紧凑 */
+.ignore-card.collapsed .ignore-header {
+  margin-bottom: 0;
+}
