@@ -29,8 +29,8 @@ if ($LASTEXITCODE -ne 0) {
     throw "npm install failed with exit code $LASTEXITCODE"
 }
 
-$lockFile = Get-Content (Join-Path $PSScriptRoot "package-lock.json") -Raw | ConvertFrom-Json -AsHashtable
-$electronVersion = $lockFile.packages['node_modules/electron'].version
+$electronPackage = Get-Content (Join-Path $PSScriptRoot "node_modules\electron\package.json") -Raw | ConvertFrom-Json
+$electronVersion = $electronPackage.version
 if ([string]::IsNullOrWhiteSpace($electronVersion)) {
     throw "Unable to determine the Electron version from package-lock.json"
 }

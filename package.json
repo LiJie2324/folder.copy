@@ -7,7 +7,8 @@
     "start": "electron .",
     "dev": "electron . --enable-logging",
     "build:mac": "electron-builder --mac",
-    "build:win": "electron-builder --win",
+    "build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\build-win.ps1",
+    "build:win:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\build-win.ps1 -Target portable -AllowInsecureTls",
     "build:all": "electron-builder -mwl",
     "pack": "electron-builder --dir"
   },
