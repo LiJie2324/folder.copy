@@ -31,7 +31,7 @@ jobs:
         run: npm install
 
       - name: Build (dmg + zip, x64 + arm64)
-        run: npx electron-builder --mac --x64 --arm64
+        run: npx electron-builder --mac --x64 --arm64 --publish never
         env:
           # 未配置 Apple 开发者证书，跳过签名与公证
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -70,7 +70,7 @@ jobs:
         run: npm install
 
       - name: Build (nsis + portable, x64)
-        run: npx electron-builder --win --x64
+        run: npx electron-builder --win --x64 --publish never
         env:
           # 禁用 Windows 代码签名（未配置 EV 证书）
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
