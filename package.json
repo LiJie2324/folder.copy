@@ -36,7 +36,8 @@
       "main.js",
       "preload.js",
       "src/**/*",
-      "package.json"
+      "package.json",
+      ".folderdiffignore.default"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",

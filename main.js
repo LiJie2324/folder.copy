@@ -119,117 +119,6 @@ function hashFile(absPath) {
 }
 
 /**
- * 默认忽略规则（首次启动时内置）
- * 类 .gitignore 语法
- */
-const DEFAULT_IGNORE_RULES = `# Folder Diff 默认忽略规则
-# 语法说明：
-#   #      - 注释行
-#   *      - 匹配除 / 外的任意字符
-#   **     - 匹配任意字符（含 /）
-#   ?      - 匹配除 / 外的一个字符
-#   [abc]  - 字符集
-#   /开头  - 锚定到源文件夹根目录
-#   /结尾  - 仅匹配目录
-
-################################################################################
-# IDE / Editor
-################################################################################
-*.name
-.idea/
-.vs/
-.vscode/
-*.iml
-*.iws
-*.ipr
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-.editorconfig
-################################################################################
-# .NET (legacy paths)
-################################################################################
-obj/
-bin/
-Logs
-publish
-/src/Vwfs.Fc.Ccg.Api/Properties/PublishProfiles
-/src/Vwfs.Fc.Ccg.Api/Vwfs.Fc.Ccg.Api.csproj.user
-/src/Vwfs.Fc.Ccg.Api/.config/dotnet-tools.json
-/src/nuget.config
-################################################################################
-# Java / Maven
-################################################################################
-**/target/
-*.class
-*.jar.original
-*.war
-*.ear
-################################################################################
-# Python
-################################################################################
-__pycache__/
-*.py[cod]
-*$py.class
-.Python
-*.egg-info/
-.eggs/
-dist/
-build/
-################################################################################
-# Bundled local tooling (use srcjava/mvnw instead)
-################################################################################
-/tools/
-srcjava/mvn/
-srcjava/apache-maven-*.zip
-################################################################################
-# Java migration tooling & local build artifacts
-################################################################################
-srcjava/*.txt
-srcjava/*.py
-srcjava/ccg-api/startup-output.txt
-srcjava/migration-diff-audit.json
-################################################################################
-# Build / output directories
-################################################################################
-/build/
-/out/
-################################################################################
-# Dependencies & local caches
-################################################################################
-/lib/
-/libs/
-.m2/
-.gradle/
-gradle/
-*.gradle
-################################################################################
-# Logs & temp files
-################################################################################
-*.log
-logs/
-*.tmp
-*.temp
-*.bak
-*~
-.DS_Store
-Thumbs.db
-################################################################################
-# Environment & secrets
-################################################################################
-.env
-.env.local
-################################################################################
-# Local code index (optional dev tool)
-################################################################################
-.codegraph/
-.mvn/
-`;
-
-/**
  * 解析规则文本：去掉注释、空行、修剪空白
  */
 function parseIgnoreRules(text) {
@@ -612,10 +501,33 @@ ipcMain.handle('shell:openFolder', async (_event, folderPath) => {
 // ---------- 忽略规则相关 IPC ----------
 
 const IGNORE_FILE_NAME = '.folderdiffignore';
+const DEFAULT_IGNORE_FILE = '.folderdiffignore.default';
 
-/** 获取默认规则文本 */
+// 启动后只读一次磁盘；进程内缓存，用户改文件后重启应用即生效。
+// 解析失败时降级为空字符串（让 UI 显示空白，由用户手动粘贴规则或恢复文件）。
+let cachedDefaultRules = null;
+let defaultRulesLoaded = false;
+
+/** 加载应用内置的默认忽略规则文件。失败时返回空串并打印错误。 */
+async function loadDefaultIgnoreRules() {
+  if (defaultRulesLoaded) return cachedDefaultRules;
+  try {
+    const filePath = path.join(__dirname, DEFAULT_IGNORE_FILE);
+    cachedDefaultRules = await fsp.readFile(filePath, 'utf-8');
+  } catch (err) {
+    console.error(
+      `[ignore] 无法读取默认规则文件 ${DEFAULT_IGNORE_FILE}:`,
+      err.message
+    );
+    cachedDefaultRules = '';
+  }
+  defaultRulesLoaded = true;
+  return cachedDefaultRules;
+}
+
+/** 获取默认规则文本（从 .folderdiffignore.default 文件读取） */
 ipcMain.handle('ignore:getDefault', async () => {
-  return DEFAULT_IGNORE_RULES;
+  return await loadDefaultIgnoreRules();
 });
 
 /** 从源文件夹读取 .folderdiffignore（不存在则返回 null） */
