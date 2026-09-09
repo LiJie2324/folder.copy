@@ -98,18 +98,21 @@ jobs:
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout code (required for gh release create to find .git)
+        uses: actions/checkout@v4
+
       - name: Resolve release tag name
         id: tag
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "name=v1.0.0" >> "$GITHUB_OUTPUT"
+            # 手动触发：从 package.json 读取版本号，自动拼出 vX.Y.Z
+            VER="$(node -p "require('./package.json').version")"
+            echo "name=v${VER}" >> "$GITHUB_OUTPUT"
           else
+            # tag 推送触发：直接用 tag 名
             echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           fi
-          echo "Resolved release tag: $(cat $GITHUB_OUTPUT)"
-
-      - name: Checkout code (required for gh release create to find .git)
-        uses: actions/checkout@v4
+          echo "Resolved release tag: $(cat "$GITHUB_OUTPUT")"
 
       - name: Download macOS artifacts
         uses: actions/download-artifact@v4
