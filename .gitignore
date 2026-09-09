@@ -24,4 +24,3 @@ Thumbs.db
 
 # WorkBuddy workspace data (not part of the project)
 .workbuddy/
-package-lock.json
