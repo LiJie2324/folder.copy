@@ -463,10 +463,32 @@ el.ignoreToggleBtn.addEventListener('click', (e) => {
 });
 
 // ---------- 忽略规则：实时统计 ----------
+let ignoreSaveTimer = null;
+
+/** 把当前 textarea 内容持久化到本地用户数据目录（防抖，避免频繁写盘） */
+function scheduleSaveUserIgnore(delay = 400) {
+  clearTimeout(ignoreSaveTimer);
+  ignoreSaveTimer = setTimeout(() => {
+    window.api.saveUserIgnore(el.ignoreTextarea.value).catch(() => {
+      /* 静默失败，不打断用户 */
+    });
+  }, delay);
+}
+
+/** 立即持久化当前 textarea 内容到本地 */
+function persistUserIgnoreNow() {
+  clearTimeout(ignoreSaveTimer);
+  return window.api.saveUserIgnore(el.ignoreTextarea.value).catch(() => {
+    /* 静默失败 */
+  });
+}
+
 el.ignoreTextarea.addEventListener('input', () => {
   state.ignoreRulesText = el.ignoreTextarea.value;
   state.ignoreSource = '自定义';
   updateIgnoreBadge();
+  // 编辑后自动保存，下次启动恢复
+  scheduleSaveUserIgnore();
 });
 
 // ---------- 忽略规则：预设按钮 ----------
@@ -518,6 +540,8 @@ el.btnIgnoreDefault.addEventListener('click', async () => {
     state.ignoreSource = '内置默认';
     updateIgnoreBadge();
     setIgnoreExpanded(true);
+    // 持久化：下次启动仍使用默认规则
+    await persistUserIgnoreNow();
     setStatus('ℹ️', '已加载默认忽略规则');
   } catch (err) {
     setStatus('❌', `加载默认规则失败：${err.message}`);
@@ -541,6 +565,8 @@ el.btnIgnoreLoad.addEventListener('click', async () => {
     state.ignoreSource = '源文件夹';
     updateIgnoreBadge();
     setIgnoreExpanded(true);
+    // 持久化：下次启动仍使用该规则
+    await persistUserIgnoreNow();
     setStatus('✅', '已从源文件夹加载忽略规则');
   } catch (err) {
     setStatus('❌', `加载规则失败：${err.message}`);
@@ -569,8 +595,10 @@ el.btnIgnoreClear.addEventListener('click', () => {
   if (!confirm('确定要清空所有忽略规则吗？')) return;
   el.ignoreTextarea.value = '';
   state.ignoreRulesText = '';
-  state.ignoreSource = '内置默认';
+  state.ignoreSource = '';
   updateIgnoreBadge();
+  // 持久化清空状态：下次启动保持为空
+  window.api.saveUserIgnore('').catch(() => {});
 });
 
 // ---------- 初始化 ----------
@@ -578,12 +606,21 @@ setStatus('⏸', '请选择两个文件夹后开始比对');
 updateButtons();
 setIgnoreExpanded(false);
 
-// 启动时加载默认规则到 textarea（但不应用，仅供参考）
+// 启动时加载忽略规则：优先用户自定义（本地持久化），否则回退到内置默认
 (async () => {
   try {
-    const text = await window.api.getDefaultIgnoreRules();
-    el.ignoreTextarea.value = text;
-    state.ignoreRulesText = text;
+    const userText = await window.api.loadUserIgnore();
+    if (userText !== null) {
+      // 用户之前保存过自定义规则，优先使用
+      el.ignoreTextarea.value = userText;
+      state.ignoreRulesText = userText;
+      state.ignoreSource = '自定义';
+    } else {
+      const text = await window.api.getDefaultIgnoreRules();
+      el.ignoreTextarea.value = text;
+      state.ignoreRulesText = text;
+      state.ignoreSource = '内置默认';
+    }
     updateIgnoreBadge();
   } catch (err) {
     // 静默失败，不阻塞 UI

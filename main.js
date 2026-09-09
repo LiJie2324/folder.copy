@@ -530,6 +530,37 @@ ipcMain.handle('ignore:getDefault', async () => {
   return await loadDefaultIgnoreRules();
 });
 
+// 用户自定义规则持久化：存放在 userData 目录，跨会话保留。
+// 优先级：用户自定义 > 内置默认；启动时若存在用户规则则优先加载。
+const USER_IGNORE_FILE = 'ignore-rules.txt';
+
+/** 用户自定义忽略规则的持久化路径 */
+function getUserIgnorePath() {
+  return path.join(app.getPath('userData'), USER_IGNORE_FILE);
+}
+
+/** 读取用户自定义忽略规则（不存在返回 null） */
+ipcMain.handle('ignore:loadUser', async () => {
+  try {
+    return await fsp.readFile(getUserIgnorePath(), 'utf-8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw new Error(`读取用户忽略规则失败: ${err.message}`);
+  }
+});
+
+/** 保存用户自定义忽略规则（持久化到 userData） */
+ipcMain.handle('ignore:saveUser', async (_event, content) => {
+  try {
+    const p = getUserIgnorePath();
+    await fsp.mkdir(path.dirname(p), { recursive: true });
+    await fsp.writeFile(p, content || '', 'utf-8');
+    return { success: true, path: p };
+  } catch (err) {
+    throw new Error(`保存用户忽略规则失败: ${err.message}`);
+  }
+});
+
 /** 从源文件夹读取 .folderdiffignore（不存在则返回 null） */
 ipcMain.handle('ignore:loadFromFolder', async (_event, folderPath) => {
   if (!folderPath) throw new Error('文件夹路径为空');

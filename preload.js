@@ -25,6 +25,12 @@ contextBridge.exposeInMainWorld('api', {
   // 获取默认忽略规则文本
   getDefaultIgnoreRules: () => ipcRenderer.invoke('ignore:getDefault'),
 
+  // 读取用户自定义忽略规则（本地持久化，不存在返回 null）
+  loadUserIgnore: () => ipcRenderer.invoke('ignore:loadUser'),
+
+  // 保存用户自定义忽略规则（本地持久化）
+  saveUserIgnore: (content) => ipcRenderer.invoke('ignore:saveUser', content),
+
   // 从源文件夹读取 .folderdiffignore（不存在返回 null）
   loadIgnoreFromFolder: (folderPath) =>
     ipcRenderer.invoke('ignore:loadFromFolder', folderPath),
