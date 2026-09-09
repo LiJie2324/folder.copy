@@ -2,23 +2,12 @@ name: Release Build
 
 # 触发条件：
 #   - 推送形如 v* 的 tag（如 v1.0.0）时自动构建并发布 GitHub Release
-#   - 在 Actions 页面手动触发时（勾选 create_release）也可创建 Release
+#   - 在 Actions 页面手动触发时也会构建并发布（默认 tag 用 v1.0.0；如需自定义可改 push tag 路径）
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      create_release:
-        description: '同时创建 GitHub Release 并上传产物'
-        required: false
-        default: 'true'
-        type: boolean
-      tag_name:
-        description: 'Release 标签名（仅手动触发时使用；不填则用 v1.0.0；tag 不存在会自动创建）'
-        required: false
-        default: 'v1.0.0'
-        type: string
 
 permissions:
   contents: write  # 用于创建/上传 Release 资产
@@ -100,26 +89,24 @@ jobs:
 
   # ---------- 整合产物并发布到 GitHub Release ----------
   #   - tag 推送触发：自动创建 Release
-  #   - 手动触发且勾选 create_release：同样创建 Release（无需先 push tag）
+  #   - 手动触发：同样创建 Release（默认 v1.0.0；tag 不存在会自动建）
   release:
     name: Publish GitHub Release
     needs: [build-mac, build-win]
     if: |
       startsWith(github.ref, 'refs/tags/') ||
-      (github.event_name == 'workflow_dispatch' && inputs.create_release == 'true')
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Resolve release tag name
         id: tag
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag_name }}"
+            echo "name=v1.0.0" >> "$GITHUB_OUTPUT"
           else
-            TAG="${{ github.ref_name }}"
+            echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           fi
-          TAG="${TAG:-v1.0.0}"
-          echo "name=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: ${TAG}"
+          echo "Resolved release tag: $(cat $GITHUB_OUTPUT)"
 
       - name: Download macOS artifacts
         uses: actions/download-artifact@v4
