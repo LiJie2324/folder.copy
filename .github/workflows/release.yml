@@ -2,12 +2,23 @@ name: Release Build
 
 # 触发条件：
 #   - 推送形如 v* 的 tag（如 v1.0.0）时自动构建并发布 GitHub Release
-#   - 在 Actions 页面手动触发时仅构建产物（产物在 run 页 Artifacts 区下载）
+#   - 在 Actions 页面手动触发时（勾选 create_release）也可创建 Release
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: '同时创建 GitHub Release 并上传产物'
+        required: false
+        default: 'true'
+        type: boolean
+      tag_name:
+        description: 'Release 标签名（仅手动触发时使用；不填则用 v1.0.0；tag 不存在会自动创建）'
+        required: false
+        default: 'v1.0.0'
+        type: string
 
 permissions:
   contents: write  # 用于创建/上传 Release 资产
@@ -89,13 +100,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # ---------- 整合产物并发布到 GitHub Release（仅 tag 触发时）----------
+  # ---------- 整合产物并发布到 GitHub Release ----------
+  #   - tag 推送触发：自动创建 Release
+  #   - 手动触发且勾选 create_release：同样创建 Release（无需先 push tag）
   release:
     name: Publish GitHub Release
     needs: [build-mac, build-win]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: |
+      startsWith(github.ref, 'refs/tags/') ||
+      (github.event_name == 'workflow_dispatch' && inputs.create_release == 'true')
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve release tag name
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          TAG="${TAG:-v1.0.0}"
+          echo "name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG}"
+
       - name: Download macOS artifacts
         uses: actions/download-artifact@v4
         with:
@@ -112,16 +139,26 @@ jobs:
         run: ls -laR artifacts
 
       - name: Create Release and upload assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          generate_release_notes: true
-          fail_on_unmatched_files: false
-          files: |
-            artifacts/**/*.dmg
-            artifacts/**/*.zip
-            artifacts/**/*.exe
-            artifacts/**/*.blockmap
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          files=(artifacts/**/*.{dmg,zip,exe,blockmap})
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No build artifacts found to upload."
+            exit 1
+          fi
+          echo "Files to upload:"
+          printf '  %s\n' "${files[@]}"
+          # 若 tag 已存在则仅上传资产；不存在则创建 Release 并自动创建 tag
+          if gh release view "${{ steps.tag.outputs.name }}" >/dev/null 2>&1; then
+            echo "Release ${{ steps.tag.outputs.name }} already exists — uploading assets only."
+            gh release upload "${{ steps.tag.outputs.name }}" "${files[@]}" --clobber
+          else
+            echo "Creating Release ${{ steps.tag.outputs.name }} with assets."
+            gh release create "${{ steps.tag.outputs.name }}" \
+              --title "${{ steps.tag.outputs.name }}" \
+              --generate-notes \
+              "${files[@]}"
+          fi
