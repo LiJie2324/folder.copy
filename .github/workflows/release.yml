@@ -1,0 +1,127 @@
+name: Release Build
+
+# 触发条件：
+#   - 推送形如 v* 的 tag（如 v1.0.0）时自动构建并发布 GitHub Release
+#   - 在 Actions 页面手动触发时仅构建产物（产物在 run 页 Artifacts 区下载）
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write  # 用于创建/上传 Release 资产
+
+jobs:
+  # ---------- macOS 构建（dmg + zip，x64 + arm64）----------
+  build-mac:
+    name: Build macOS
+    runs-on: macos-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build (dmg + zip, x64 + arm64)
+        run: npx electron-builder --mac --x64 --arm64
+        env:
+          # 未配置 Apple 开发者证书，跳过签名与公证
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # 避免 macOS runner 自动尝试钥匙串访问
+          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'true'
+
+      - name: List dist output
+        run: ls -la dist
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dist
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------- Windows 构建（nsis + portable，x64）----------
+  build-win:
+    name: Build Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build (nsis + portable, x64)
+        run: npx electron-builder --win --x64
+        env:
+          # 禁用 Windows 代码签名（未配置 EV 证书）
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: List dist output
+        shell: bash
+        run: ls -la dist
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+          if-no-files-found: error
+          retention-days: 14
+
+  # ---------- 整合产物并发布到 GitHub Release（仅 tag 触发时）----------
+  release:
+    name: Publish GitHub Release
+    needs: [build-mac, build-win]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-dist
+          path: artifacts/macos
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-dist
+          path: artifacts/windows
+
+      - name: List downloaded artifacts
+        run: ls -laR artifacts
+
+      - name: Create Release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: |
+            artifacts/**/*.dmg
+            artifacts/**/*.zip
+            artifacts/**/*.exe
+            artifacts/**/*.blockmap
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

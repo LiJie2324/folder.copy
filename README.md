@@ -57,6 +57,57 @@ npm run build:all
 
 打包产物输出到 `dist/` 目录。
 
+## 🤖 自动化构建（GitHub Actions）
+
+项目已配置 GitHub Actions 工作流（`.github/workflows/release.yml`），在推送版本 tag 时自动构建 Windows + macOS 安装包并发布到 GitHub Release。
+
+### 触发方式
+
+| 触发方式 | 行为 | 产物位置 |
+|---------|------|---------|
+| 推送 `v*` 标签（如 `v1.0.0`） | 自动构建 + **自动发布** Release | GitHub Releases 页面 |
+| Actions 页面手动触发 `workflow_dispatch` | 仅构建 | Actions run 页 Artifacts 区域 |
+
+### 发布新版本
+
+```bash
+# 1. 提交所有改动
+git add .
+git commit -m "release: v1.0.1"
+
+# 2. 创建并推送 tag（必须以 v 开头）
+git tag v1.0.1
+git push origin main
+git push origin v1.0.1
+```
+
+推送 tag 后 GitHub Actions 会自动：
+1. **并行**在 `macos-latest` runner 上构建 macOS（dmg + zip，x64 + arm64）
+2. **并行**在 `windows-latest` runner 上构建 Windows（NSIS + portable，x64）
+3. **汇总**到 Release 页面，自动生成 release notes
+
+### 产物清单
+
+| 平台 | 格式 | 架构 |
+|------|------|------|
+| macOS | `.dmg` + `.zip` | x64 + arm64 |
+| Windows | `.exe`（NSIS 安装包）+ `.exe`（便携版） | x64 |
+
+### 自定义触发
+
+如果想手动构建但不发布（如验证 CI 是否正常）：
+1. 进入 GitHub 仓库的 **Actions** 页面
+2. 选择左侧 **Release Build** workflow
+3. 点击 **Run workflow** → **Run workflow**
+4. 等待构建完成后在 run 页面底部 **Artifacts** 区下载
+
+### 注意事项
+
+- 当前未配置 Apple 开发者证书 / Windows EV 代码签名证书，构建产物为**未签名**版本
+- macOS 首次打开可能需要「系统设置 → 隐私与安全性 → 仍要打开」确认
+- Windows NSIS 安装包为用户级安装（`perMachine: false`），无需管理员权限
+- 如需启用签名，在 workflow 中添加对应 secrets 即可（如 `APPLE_CERTIFICATE_P12`、`CSC_KEY_PASSWORD` 等）
+
 ## 📖 使用说明
 
 1. 启动应用，点击 **"选择"** 按钮分别选择源文件夹和目标文件夹
