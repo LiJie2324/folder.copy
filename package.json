@@ -1,6 +1,6 @@
 {
   "name": "folder-diff",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "跨平台文件夹差异比对与同步工具 (Windows / macOS)",
   "main": "main.js",
   "scripts": {
