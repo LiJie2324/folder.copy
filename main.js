@@ -530,12 +530,24 @@ ipcMain.handle('ignore:getDefault', async () => {
   return await loadDefaultIgnoreRules();
 });
 
-// 用户自定义规则持久化：存放在 userData 目录，跨会话保留。
+// 用户自定义规则持久化：存放在程序文件夹（便携版 exe 同级），跨会话保留。
 // 优先级：用户自定义 > 内置默认；启动时若存在用户规则则优先加载。
 const USER_IGNORE_FILE = 'ignore-rules.txt';
 
-/** 用户自定义忽略规则的持久化路径 */
+/** 用户自定义忽略规则的持久化路径
+ * 优先放到程序可执行文件所在目录（便携版 exe 同级，规则跟着程序走），
+ * 若该目录不可写（如 macOS 安装到 /Applications）则回退到 userData。
+ */
 function getUserIgnorePath() {
+  if (app.isPackaged) {
+    const exeDir = path.dirname(process.execPath);
+    try {
+      fs.accessSync(exeDir, fs.constants.W_OK);
+      return path.join(exeDir, USER_IGNORE_FILE);
+    } catch {
+      // 不可写，回退到 userData
+    }
+  }
   return path.join(app.getPath('userData'), USER_IGNORE_FILE);
 }
 
@@ -573,17 +585,5 @@ ipcMain.handle('ignore:loadFromFolder', async (_event, folderPath) => {
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw new Error(`读取忽略规则失败: ${err.message}`);
-  }
-});
-
-/** 保存规则到源文件夹的 .folderdiffignore */
-ipcMain.handle('ignore:saveToFolder', async (_event, { folderPath, content }) => {
-  if (!folderPath) throw new Error('文件夹路径为空');
-  const ignoreFile = path.join(folderPath, IGNORE_FILE_NAME);
-  try {
-    await fsp.writeFile(ignoreFile, content || '', 'utf-8');
-    return { success: true, path: ignoreFile };
-  } catch (err) {
-    throw new Error(`保存忽略规则失败: ${err.message}`);
   }
 });

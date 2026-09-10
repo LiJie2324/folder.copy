@@ -35,10 +35,6 @@ contextBridge.exposeInMainWorld('api', {
   loadIgnoreFromFolder: (folderPath) =>
     ipcRenderer.invoke('ignore:loadFromFolder', folderPath),
 
-  // 保存忽略规则到源文件夹
-  saveIgnoreToFolder: (folderPath, content) =>
-    ipcRenderer.invoke('ignore:saveToFolder', { folderPath, content }),
-
   // 监听进度事件
   onProgress: (callback) => {
     const handler = (_event, data) => callback(data);

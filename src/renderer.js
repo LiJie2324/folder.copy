@@ -52,7 +52,6 @@ const el = {
   ignoreTextarea: $('ignore-textarea'),
   btnIgnoreDefault: $('btn-ignore-default'),
   btnIgnoreLoad: $('btn-ignore-load'),
-  btnIgnoreSave: $('btn-ignore-save'),
   btnIgnoreClear: $('btn-ignore-clear'),
   ignoreCard: document.querySelector('.ignore-card')
 };
@@ -570,22 +569,6 @@ el.btnIgnoreLoad.addEventListener('click', async () => {
     setStatus('✅', '已从源文件夹加载忽略规则');
   } catch (err) {
     setStatus('❌', `加载规则失败：${err.message}`);
-  }
-});
-
-// ---------- 忽略规则：保存到源文件夹 ----------
-el.btnIgnoreSave.addEventListener('click', async () => {
-  if (!state.dir1) {
-    setStatus('⚠️', '请先选择源文件夹');
-    return;
-  }
-  try {
-    const result = await window.api.saveIgnoreToFolder(state.dir1, el.ignoreTextarea.value);
-    state.ignoreSource = '源文件夹';
-    updateIgnoreBadge();
-    setStatus('✅', `已保存到 ${result.path}`);
-  } catch (err) {
-    setStatus('❌', `保存失败：${err.message}`);
   }
 });
 
