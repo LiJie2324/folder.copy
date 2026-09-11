@@ -150,6 +150,7 @@ jobs:
             echo "Creating Release ${{ steps.tag.outputs.name }} with assets."
             gh release create "${{ steps.tag.outputs.name }}" \
               --title "${{ steps.tag.outputs.name }}" \
+              --notes-file .github/release-notes.md \
               --generate-notes \
               "${files[@]}"
           fi
