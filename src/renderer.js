@@ -117,8 +117,10 @@ function setBusy(busy) {
 }
 
 // ---------- 文件夹选择 ----------
+// v1.0.14：把 state.dir1/dir2 作为 defaultPath 传入，
+// 让 dialog 默认打开"上次选的目录"；空时主进程会回退到平台根（不是 home）。
 el.btnPick1.addEventListener('click', async () => {
-  const path = await window.api.selectFolder();
+  const path = await window.api.selectFolder(state.dir1);
   if (path) {
     state.dir1 = path;
     el.dir1.value = path;
@@ -139,7 +141,7 @@ el.btnPick1.addEventListener('click', async () => {
 });
 
 el.btnPick2.addEventListener('click', async () => {
-  const path = await window.api.selectFolder();
+  const path = await window.api.selectFolder(state.dir2);
   if (path) {
     state.dir2 = path;
     el.dir2.value = path;

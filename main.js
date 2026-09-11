@@ -282,9 +282,29 @@ function sendProgress(stage, payload) {
 // ---------- IPC 处理 ----------
 
 // 选择目录
-ipcMain.handle('dialog:selectFolder', async () => {
+// v1.0.14：支持 defaultPath 选项——
+//   1) 传过来的路径存在 → 用它（让"已选过"的源/目标能接着从那个目录选）
+//   2) 传入为空 / 路径已被删 → fallback 到平台根（Windows C:\  Mac/Linux /）
+//   这样的语义正好对应用户需求：
+//     - 已选过 → 默认打开原来选的目录（接着选）
+//     - 未选过 → 默认从盘符 / Volumes 开始，而不是用户主目录（home）
+ipcMain.handle('dialog:selectFolder', async (_event, defaultPath) => {
+  let dp;
+  if (defaultPath && typeof defaultPath === 'string' && defaultPath.trim()) {
+    try {
+      if (fs.existsSync(defaultPath)) dp = defaultPath;
+    } catch {
+      /* 路径不可访问 → 走 fallback */
+    }
+  }
+  if (!dp) {
+    dp = process.platform === 'win32'
+      ? (process.env.SystemDrive || 'C:') + path.sep  // 'C:\'
+      : path.sep;                                      // '/' (mac/Linux)
+  }
   const result = await dialog.showOpenDialog(mainWindow, {
     title: '选择文件夹',
+    defaultPath: dp,
     properties: ['openDirectory', 'createDirectory']
   });
   if (result.canceled || result.filePaths.length === 0) return null;

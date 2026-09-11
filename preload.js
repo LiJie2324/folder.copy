@@ -3,8 +3,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
-  // 选择目录
-  selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+  // 选择目录（v1.0.14 起接受 defaultPath，渲染层用来指定起点目录）
+  selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
 
   // 比对文件夹（传入 ignoreRulesText 字符串）
   compareFolders: (dir1, dir2, ignoreRulesText) =>
