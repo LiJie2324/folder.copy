@@ -11,6 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
+const os = require('os');
 
 // ---------- 全局状态 ----------
 let mainWindow = null;
@@ -534,28 +535,86 @@ ipcMain.handle('ignore:getDefault', async () => {
 // 优先级：用户自定义 > 内置默认；启动时若存在用户规则则优先加载。
 const USER_IGNORE_FILE = 'ignore-rules.txt';
 
-/** 用户自定义忽略规则的持久化路径
- *
- * 优先级（找到一个能写的就停）：
- *   1. process.cwd()                  — 双击 .exe 时 cwd 通常就是 .exe 所在目录（最直观）
- *   2. path.dirname(process.execPath) — dev 模式 / macOS .app / 一些边缘场景
- *   3. app.getPath('userData')        — 上面都不可写时（如 macOS 装到 /Applications）
- *
- * 说明：electron-builder 的 portable 模式会把 .exe 解压到临时目录运行，
- * 此时 process.execPath 指向临时目录，文件不可见；用 process.cwd() 才能
- * 把规则真正写到用户双击 .exe 那个目录。
+/** 检测一个路径是不是在系统临时目录（Temp / tmp）下
+ * electron-builder portable 模式下 .exe 是 SFX 自解压格式，
+ * 双击后会被解压到 %TEMP%\Portable - ...\ 下面运行，
+ * 导致 process.cwd() 和 path.dirname(process.execPath) 都指向 Temp 子目录。
+ * 我们要识别并避开这种"陷阱路径"。
  */
-function getUserIgnorePath() {
-  const candidates = [process.cwd(), path.dirname(process.execPath)];
+function isInsideTmpDir(p) {
+  if (!p) return false;
+  try {
+    const tmp = os.tmpdir(); // Windows: %TEMP%（通常 C:\Users\xxx\AppData\Local\Temp）
+    const abs = path.resolve(p);
+    const absTmp = path.resolve(tmp);
+    // 规范化大小写（Windows 不区分大小写）
+    const a = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    const t = process.platform === 'win32' ? absTmp.toLowerCase() : absTmp;
+    return a.startsWith(t);
+  } catch {
+    return false;
+  }
+}
+
+/** 从命令行参数里提取 --userdata-dir=<path>
+ * Windows 下 .bat 用 start 传参时，引号可能被剥掉，统一处理
+ */
+function getDataDirFromArgv() {
+  const argv = process.argv.slice(1);
+  for (const raw of argv) {
+    if (!raw) continue;
+    // 既支持 --userdata-dir=xxx 也支持 --userdata-dir xxx（前者更稳）
+    if (raw.startsWith('--userdata-dir=')) {
+      let v = raw.slice('--userdata-dir='.length);
+      // 去掉包裹的双引号（start "" "exe" --userdata-dir="C:\path" 会保留引号）
+      if (v.startsWith('"') && v.endsWith('"')) v = v.slice(1, -1);
+      if (v.startsWith("'") && v.endsWith("'")) v = v.slice(1, -1);
+      return v || null;
+    }
+  }
+  return null;
+}
+
+/** 解析数据目录——所有持久化文件的统一根目录
+ *
+ * 优先级：
+ *   1. 环境变量 FOLDER_DIFF_DATA_DIR   — 最高优先级，CI/脚本友好
+ *   2. 命令行 --userdata-dir=<path>    — 启动器 .bat 友好
+ *   3. process.cwd()                   — 从启动器 / cmd 启动时 cwd
+ *   4. path.dirname(process.execPath)  — dev 模式兜底
+ *   5. app.getPath('userData')         — 最后回退到系统 userData
+ *
+ * 关键防护：步骤 3-4 中如果目录在系统 Temp 下（electron-builder portable SFX 陷阱），
+ * 会跳过并尝试下一个候选。
+ */
+function resolveDataDir() {
+  const envDir = process.env.FOLDER_DIFF_DATA_DIR;
+  const argvDir = getDataDirFromArgv();
+
+  const candidates = [
+    envDir,
+    argvDir,
+    process.cwd(),
+    path.dirname(process.execPath),
+    app.getPath('userData'),
+  ].filter(Boolean);
+
   for (const dir of candidates) {
+    if (isInsideTmpDir(dir)) continue; // 避开 SFX 解压到 Temp 的陷阱
     try {
       fs.accessSync(dir, fs.constants.W_OK);
-      return path.join(dir, USER_IGNORE_FILE);
+      return dir;
     } catch {
       // 该目录不可写，试下一个
     }
   }
-  return path.join(app.getPath('userData'), USER_IGNORE_FILE);
+  // 最后兜底：userData（绝对可写）
+  return app.getPath('userData');
+}
+
+/** 用户自定义忽略规则的持久化路径 */
+function getUserIgnorePath() {
+  return path.join(resolveDataDir(), USER_IGNORE_FILE);
 }
 
 /** 读取用户自定义忽略规则（不存在返回 null） */
@@ -608,18 +667,9 @@ ipcMain.handle('ignore:loadFromFolder', async (_event, folderPath) => {
 const PROFILE_FILE = 'profiles.json';
 const PROFILE_VERSION = 1;
 
-/** profile 持久化文件路径（与 ignore-rules.txt 一致：cwd 优先 → userData） */
+/** profile 持久化文件路径（与 ignore-rules.txt 共用 resolveDataDir） */
 function getProfilePath() {
-  const candidates = [process.cwd(), path.dirname(process.execPath)];
-  for (const dir of candidates) {
-    try {
-      fs.accessSync(dir, fs.constants.W_OK);
-      return path.join(dir, PROFILE_FILE);
-    } catch {
-      // 不可写，试下一个
-    }
-  }
-  return path.join(app.getPath('userData'), PROFILE_FILE);
+  return path.join(resolveDataDir(), PROFILE_FILE);
 }
 
 /** 默认空 profile 数据 */
