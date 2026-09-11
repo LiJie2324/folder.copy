@@ -418,10 +418,13 @@ async function activateProfile(id) {
   const p = state.profiles.find((x) => x.id === id);
   if (!p) return;
   state.activeProfileId = id;
-  state.dir1 = p.dir1;
-  state.dir2 = p.dir2;
-  el.dir1.value = p.dir1;
-  el.dir2.value = p.dir2;
+  // v1.0.13：profile.dir1/dir2 可能为 null（新建但未选目录的"空槽"），
+  // 用 || 把 null/undefined 安全映射成空串再写回输入框，
+  // 否则 el.dir1.value = null 会被 DOM 转成字符串 "null"。
+  state.dir1 = p.dir1 || null;
+  state.dir2 = p.dir2 || null;
+  el.dir1.value = p.dir1 || '';
+  el.dir2.value = p.dir2 || '';
   // 清掉旧结果
   state.diffs = [];
   state.extras = [];
@@ -431,7 +434,11 @@ async function activateProfile(id) {
   renderDiffList();
   updateDiffStats();
   resetProgress();
-  setStatus('🔗', `已切换到关系：${p.name}`);
+  if (p.dir1 && p.dir2) {
+    setStatus('🔗', `已切换到关系：${p.name}`);
+  } else {
+    setStatus('➕', `已新建关系"${p.name}"，请为它选择两个文件夹`);
+  }
   renderProfileTabs();
   try {
     await window.api.setLastUsedProfile(id);
@@ -480,24 +487,33 @@ async function deleteProfileById(id) {
 }
 
 /** "+" 按钮：弹出内嵌命名表单，让用户给关系起名字
- * 始终可点。缺条件时给提示（不再依赖浏览器原生 prompt——Electron 里 prompt 偶发被禁用）
+ * 始终可点。v1.0.13 起不再强制要求先选好两个文件夹——
+ * 新建的关系可以是"空槽"（dir1/dir2 都为空），
+ * 用户之后再去为它单独选目录即可。这样就避免了在 tab3 点击 + 后，
+ * 新 tab 把 tab3 的源/目标目录也带过去。
  */
 el.btnProfileAdd.addEventListener('click', (e) => {
   e.stopPropagation(); // 防止冒泡到 #profile-tabs 的事件委托器
-  if (!state.dir1) {
-    setStatus('⚠️', '请先选择源文件夹');
+  // 只校验"用户填了源但没填目标"或"反过来"这种半成品状态——
+  // 这种情况下保存会破坏关系语义，提示用户先清干净或选完整。
+  if (!!state.dir1 !== !!state.dir2) {
+    if (state.dir1 && !state.dir2) {
+      setStatus('⚠️', '当前已选源文件夹但未选目标，请在比对区处理后再添加，或先重置');
+    } else {
+      setStatus('⚠️', '当前已选目标文件夹但未选源，请在比对区处理后再添加，或先重置');
+    }
     return;
   }
-  if (!state.dir2) {
-    setStatus('⚠️', '请先选择目标文件夹');
-    return;
-  }
-  if (state.dir1 === state.dir2) {
+  // 当两边都选好了：禁止创建指向同一目录的关系
+  if (state.dir1 && state.dir1 === state.dir2) {
     setStatus('⚠️', '源和目标不能是同一个文件夹');
     return;
   }
   // 展开内嵌命名表单，预填默认值并自动 focus
-  const defaultName = `${baseName(state.dir1)} → ${baseName(state.dir2)}`;
+  // 默认名规则：当前已选两个就用「A → B」，否则用「新建关系」
+  const defaultName = state.dir1 && state.dir2
+    ? `${baseName(state.dir1)} → ${baseName(state.dir2)}`
+    : `新建关系`;
   el.profileNameInput.value = defaultName;
   el.profileNameForm.classList.remove('hidden');
   el.profileNameInput.focus();
@@ -505,7 +521,16 @@ el.btnProfileAdd.addEventListener('click', (e) => {
   setStatus('✏️', '请输入关系名字，然后按保存');
 });
 
-/** 命名表单：保存按钮 */
+/** 命名表单：保存按钮
+ * v1.0.13 行为变更：
+ *   不再把当前选中的 dir1/dir2 一并保存到新 profile，避免"在 tab3 添加，
+ *   新 tab 居然还显示 tab3 的目录"的串台问题。新 profile 存空槽，
+ *   然后调用 activateProfile 把它激活——UI 上 dir1/dir2 输入框会被清空。
+ *   关系文件里这个新槽的 dir1/dir2 字段也写 null，下次启动照样是空槽。
+ *
+ * 向后兼容：旧版本拿到的 profile.dir1/dir2 仍是非空字符串，
+ *   activateProfile 内部已经用 `|| ''` 安全处理，行为不变。
+ */
 el.profileNameOk.addEventListener('click', async () => {
   const name = (el.profileNameInput.value || '').trim();
   if (!name) {
@@ -514,15 +539,16 @@ el.profileNameOk.addEventListener('click', async () => {
     return;
   }
   try {
-    const res = await window.api.saveProfile(name, state.dir1, state.dir2);
+    // 关键：不传当前 tab 的目录。新 profile 直接以空槽形式落盘并激活
+    const res = await window.api.saveProfile(name, null, null);
+    // 把列表重新拉一次，确保 UI 与磁盘一致（包括 filePath 给状态栏显示）
     const data = await window.api.listProfiles();
     state.profiles = data.profiles || [];
-    state.activeProfileId = res.profile.id;
     state.__profileFilePath = data.filePath || '';
-    renderProfileTabs();
-    updateButtons();
     cancelProfileNameForm();
-    setStatus('✅', `已保存关系：${res.profile.name}`);
+    // 用统一的 activateProfile 切换激活态——它会把输入框清空、刷新状态栏
+    await activateProfile(res.profile.id);
+    // 已经是「已新建关系，请为它选择两个文件夹」状态，setStatus 已在里面做过
   } catch (err) {
     setStatus('❌', `保存关系失败：${err.message}`);
   }

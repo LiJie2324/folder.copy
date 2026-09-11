@@ -740,14 +740,26 @@ ipcMain.handle('profile:list', async () => {
 });
 
 ipcMain.handle('profile:save', async (_event, { name, dir1, dir2 }) => {
-  if (!dir1 || !dir2) throw new Error('必须同时指定源和目标文件夹');
+  // v1.0.13 放宽：允许 dir1/dir2 为空。新建的 profile 可以是"空槽"，
+  // 让用户后续再为它单独选两个目录（避免一添加就把当前 tab 的目录带过去）。
+  const hasDir1 = !!(dir1 && String(dir1).trim());
+  const hasDir2 = !!(dir2 && String(dir2).trim());
+  if (hasDir1 !== hasDir2) {
+    throw new Error('源和目标文件夹必须同时指定或同时为空');
+  }
   const data = await readProfileData();
   const now = new Date().toISOString();
+  const finalDir1 = hasDir1 ? dir1 : null;
+  const finalDir2 = hasDir2 ? dir2 : null;
+  // 默认名：若两边都有，使用「A → B」；否则用「新建关系 N」
+  const defaultName = hasDir1 && hasDir2
+    ? `${path.basename(dir1)} → ${path.basename(dir2)}`
+    : `新建关系 ${data.profiles.length + 1}`;
   const profile = {
     id: genProfileId(),
-    name: (name || '').trim() || `${path.basename(dir1)} → ${path.basename(dir2)}`,
-    dir1,
-    dir2,
+    name: (name || '').trim() || defaultName,
+    dir1: finalDir1,
+    dir2: finalDir2,
     createdAt: now,
     lastUsedAt: now
   };
