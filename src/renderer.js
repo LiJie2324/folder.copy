@@ -99,8 +99,9 @@ function updateButtons() {
   el.btnCompare.disabled = !ready || (window.__busy === true);
   el.btnCopy.disabled = !state.diffs.length || (window.__busy === true);
   el.btnDeleteExtras.disabled = !state.extras.length || (window.__busy === true);
-  // 关系按钮联动
-  el.btnProfileAdd.disabled = !ready; // 两个文件夹都选了且不同 → 可"+"
+  // "+" 按钮：始终可点，点的时候检查状态给反馈（避免"按钮灰着没反应"的错觉）
+  // 只要文件 IO 没冲突就不禁
+  el.btnProfileAdd.disabled = window.__busy === true;
 }
 
 function setBusy(busy) {
@@ -471,9 +472,22 @@ async function deleteProfileById(id) {
   }
 }
 
-/** "+" 按钮：把当前 dir1/dir2 保存为新关系（自动设为激活） */
+/** "+" 按钮：把当前 dir1/dir2 保存为新关系（自动设为激活）
+ * 始终可点，缺条件时给用户清晰提示，不做"按钮灰着没反应"的体验
+ */
 el.btnProfileAdd.addEventListener('click', async () => {
-  if (!state.dir1 || !state.dir2) return;
+  if (!state.dir1) {
+    setStatus('⚠️', '请先选择源文件夹');
+    return;
+  }
+  if (!state.dir2) {
+    setStatus('⚠️', '请先选择目标文件夹');
+    return;
+  }
+  if (state.dir1 === state.dir2) {
+    setStatus('⚠️', '源和目标不能是同一个文件夹');
+    return;
+  }
   const defaultName = `${baseName(state.dir1)} → ${baseName(state.dir2)}`;
   const name = prompt('为这个关系起个名字：', defaultName);
   if (name === null) return; // 取消
@@ -484,7 +498,6 @@ el.btnProfileAdd.addEventListener('click', async () => {
     state.activeProfileId = res.profile.id;
     state.__profileFilePath = data.filePath || '';
     renderProfileTabs();
-    updateButtons();
     setStatus('✅', `已保存关系：${res.profile.name}`);
   } catch (err) {
     setStatus('❌', `保存关系失败：${err.message}`);
