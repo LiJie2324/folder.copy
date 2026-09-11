@@ -362,8 +362,14 @@ function baseName(p) {
 }
 
 /** 用户手动选了文件夹（pick1/pick2/互换）后同步关系绑定：
- *  - 当前路径正好匹配某个 profile → 自动切到该 profile
- *  - 跟当前 active profile 不匹配 → 解绑
+ *
+ * 行为规则（按用户意图）：
+ *  - 当前路径正好匹配某个 profile → 自动切到该 profile（高亮那个 tab）
+ *  - 路径不匹配 → 保持当前 activeProfileId 不变（不强制解绑）
+ *
+ * 说明：之前"不匹配就解绑"的逻辑会让 swap 后 tab 全部失去激活，
+ * 让用户误以为 profile 数据被改了。现在改为"找不到完美匹配就保持原状"，
+ * 用户再点 + 保存时如果想新建一个反向关系，再保存即可。
  */
 function syncProfileBindingAfterFolderChange() {
   if (!state.dir1 || !state.dir2) return; // 一边还没选，不处理
@@ -371,13 +377,10 @@ function syncProfileBindingAfterFolderChange() {
     (p) => p.dir1 === state.dir1 && p.dir2 === state.dir2
   );
   if (match) {
+    // 完美匹配 → 切到那个 profile
     state.activeProfileId = match.id;
-  } else if (state.activeProfileId) {
-    const cur = state.profiles.find((p) => p.id === state.activeProfileId);
-    if (!cur || cur.dir1 !== state.dir1 || cur.dir2 !== state.dir2) {
-      state.activeProfileId = null;
-    }
   }
+  // 不匹配：保持当前 activeProfileId 不变（不强制解绑）
   renderProfileTabs();
   updateButtons();
 }
