@@ -532,6 +532,7 @@ document.querySelectorAll('.preset-btn').forEach((btn) => {
     state.ignoreRulesText = el.ignoreTextarea.value;
     state.ignoreSource = '自定义';
     updateIgnoreBadge();
+    scheduleSaveUserIgnore(); // 预设按钮追加内容也持久化
     el.ignoreTextarea.focus();
   });
 });
