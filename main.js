@@ -103,6 +103,27 @@ app.whenReady().then(() => {
   });
 });
 
+/** 单实例锁：第二次启动 .exe/.bat 时，只聚焦已有窗口，不开新窗口
+ *  否则 .bat 用 start "" 启动时如果被快速双击 / 多次双击，
+ *  会启多个 Electron 进程，每个都是独立的 BrowserWindow——之前选择的 dir1/dir2 全没了
+ */
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  // 已经有实例在跑，当前进程直接退出
+  app.quit();
+} else {
+  // 主进程拿到锁：监听 second-instance 事件
+  app.on('second-instance', (_e, _argv, _cwd) => {
+    const wins = BrowserWindow.getAllWindows();
+    if (wins.length > 0) {
+      const main = wins[0];
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+    }
+  });
+}
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
