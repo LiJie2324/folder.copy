@@ -16,7 +16,10 @@ const state = {
   // 忽略规则保存状态：'saved' | 'dirty' | 'saving' | 'error'
   // dirty = 编辑了但还没存盘；saving = 防抖到点了正在写；saved = 已落盘；error = 写盘失败
   saveState: 'saved',
-  lastSavedAt: null  // 上次成功保存的时间（Date）
+  lastSavedAt: null,  // 上次成功保存的时间（Date）
+  // 文件夹关系
+  profiles: [],
+  activeProfileId: null  // 当前绑定的关系 id
 };
 
 // ---------- DOM 引用 ----------
@@ -58,7 +61,12 @@ const el = {
   btnIgnoreDefault: $('btn-ignore-default'),
   btnIgnoreLoad: $('btn-ignore-load'),
   btnIgnoreClear: $('btn-ignore-clear'),
-  ignoreCard: document.querySelector('.ignore-card')
+  ignoreCard: document.querySelector('.ignore-card'),
+  // 文件夹关系
+  profileSelect: $('profile-select'),
+  btnProfileSave: $('btn-profile-save'),
+  btnProfileDelete: $('btn-profile-delete'),
+  profilePath: $('profile-path')
 };
 
 // ---------- 状态管理 ----------
@@ -91,6 +99,9 @@ function updateButtons() {
   el.btnCompare.disabled = !ready || (window.__busy === true);
   el.btnCopy.disabled = !state.diffs.length || (window.__busy === true);
   el.btnDeleteExtras.disabled = !state.extras.length || (window.__busy === true);
+  // 关系按钮联动
+  el.btnProfileSave.disabled = !ready; // 两个文件夹都选了且不同 → 可保存
+  el.btnProfileDelete.disabled = !state.activeProfileId;
 }
 
 function setBusy(busy) {
@@ -117,6 +128,8 @@ el.btnPick1.addEventListener('click', async () => {
     updateDiffStats();
     resetProgress();
     setStatus('📁', `已选择源文件夹：${path}`);
+    // 选了跟当前关系不同的路径 → 解绑关系（让下拉显示"暂未选择"）
+    syncProfileBindingAfterFolderChange();
     updateButtons();
   }
 });
@@ -135,6 +148,7 @@ el.btnPick2.addEventListener('click', async () => {
     updateDiffStats();
     resetProgress();
     setStatus('📁', `已选择目标文件夹：${path}`);
+    syncProfileBindingAfterFolderChange();
     updateButtons();
   }
 });
@@ -169,6 +183,7 @@ el.btnSwap.addEventListener('click', () => {
   } else {
     setStatus('🔄', '已互换（请补选缺失的文件夹）');
   }
+  syncProfileBindingAfterFolderChange();
   updateButtons();
 });
 
@@ -291,6 +306,168 @@ function resetAll() {
   setStatus('⏸', '请选择两个文件夹后开始比对');
   setBusy(false);
 }
+
+// ============================================================================
+// 文件夹关系（profile）管理
+// ============================================================================
+
+/** 刷新关系下拉框，保留当前选中的 activeProfileId */
+function renderProfileSelect() {
+  const sel = el.profileSelect;
+  sel.innerHTML = '';
+  // 顶部"未选择"占位
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = state.profiles.length
+    ? '— 暂未选择 —'
+    : '— 暂无保存的关系 —';
+  sel.appendChild(placeholder);
+
+  for (const p of state.profiles) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = `${p.name}  (${baseName(p.dir1)} → ${baseName(p.dir2)})`;
+    opt.title = `${p.dir1}\n  →\n${p.dir2}`;
+    if (p.id === state.activeProfileId) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  el.profileSelect.disabled = state.profiles.length === 0;
+  el.profilePath.textContent = state.__profileFilePath
+    ? `关系文件：${state.__profileFilePath}`
+    : '';
+  el.profilePath.title = state.__profileFilePath || '';
+}
+
+/** 工具：从路径取最后一段（兼容 Windows/Posix） */
+function baseName(p) {
+  if (!p) return '';
+  return p.split(/[\\/]/).pop() || p;
+}
+
+/** 用户手动选了文件夹（pick1/pick2/互换）后同步关系绑定：
+ *  - 当前路径正好匹配某个 profile → 自动切到该 profile
+ *  - 跟当前 active profile 不匹配 → 解绑
+ */
+function syncProfileBindingAfterFolderChange() {
+  if (!state.dir1 || !state.dir2) return; // 一边还没选，不处理
+  const match = state.profiles.find(
+    (p) => p.dir1 === state.dir1 && p.dir2 === state.dir2
+  );
+  if (match) {
+    state.activeProfileId = match.id;
+  } else if (state.activeProfileId) {
+    const cur = state.profiles.find((p) => p.id === state.activeProfileId);
+    if (!cur || cur.dir1 !== state.dir1 || cur.dir2 !== state.dir2) {
+      state.activeProfileId = null;
+    }
+  }
+  renderProfileSelect();
+  updateButtons();
+}
+
+/** 从主进程拉取关系列表，自动应用上次的活动关系 */
+async function loadProfiles() {
+  try {
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.activeProfileId = data.lastUsedProfileId || null;
+    state.__profileFilePath = data.filePath || '';
+
+    // 如果上次有活动关系且它仍然存在，自动填到 dir1/dir2
+    if (state.activeProfileId) {
+      const p = state.profiles.find((x) => x.id === state.activeProfileId);
+      if (p) {
+        state.dir1 = p.dir1;
+        state.dir2 = p.dir2;
+        el.dir1.value = p.dir1;
+        el.dir2.value = p.dir2;
+        setStatus('🔗', `已应用关系：${p.name}`);
+      } else {
+        state.activeProfileId = null;
+      }
+    }
+    renderProfileSelect();
+    updateButtons();
+  } catch (err) {
+    setStatus('❌', `加载关系列表失败：${err.message}`);
+  }
+}
+
+/** 切换到选中的关系（写入主进程 + 应用到 dir1/dir2） */
+el.profileSelect.addEventListener('change', async () => {
+  const id = el.profileSelect.value;
+  if (!id) {
+    // 用户选回"暂未选择"占位
+    state.activeProfileId = null;
+    await window.api.setLastUsedProfile(null).catch(() => {});
+    updateButtons();
+    return;
+  }
+  const p = state.profiles.find((x) => x.id === id);
+  if (!p) return;
+  state.activeProfileId = id;
+  state.dir1 = p.dir1;
+  state.dir2 = p.dir2;
+  el.dir1.value = p.dir1;
+  el.dir2.value = p.dir2;
+  // 清掉旧结果
+  state.diffs = [];
+  state.extras = [];
+  state.copyResults = null;
+  state.deleteResults = null;
+  el.summaryCard.classList.add('hidden');
+  renderDiffList();
+  updateDiffStats();
+  resetProgress();
+  setStatus('🔗', `已切换到关系：${p.name}`);
+  try {
+    await window.api.setLastUsedProfile(id);
+  } catch (err) {
+    setStatus('❌', `设置活动关系失败：${err.message}`);
+  }
+  updateButtons();
+});
+
+/** 把当前 dir1/dir2 保存为新关系 */
+el.btnProfileSave.addEventListener('click', async () => {
+  if (!state.dir1 || !state.dir2) return;
+  const defaultName = `${baseName(state.dir1)} → ${baseName(state.dir2)}`;
+  const name = prompt('为这个关系起个名字：', defaultName);
+  if (name === null) return; // 取消
+  try {
+    const res = await window.api.saveProfile(name, state.dir1, state.dir2);
+    // 重新拉取关系列表
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.activeProfileId = res.profile.id;
+    state.__profileFilePath = data.filePath || '';
+    renderProfileSelect();
+    updateButtons();
+    setStatus('✅', `已保存关系：${res.profile.name}`);
+  } catch (err) {
+    setStatus('❌', `保存关系失败：${err.message}`);
+  }
+});
+
+/** 删除当前选中的关系 */
+el.btnProfileDelete.addEventListener('click', async () => {
+  if (!state.activeProfileId) return;
+  const p = state.profiles.find((x) => x.id === state.activeProfileId);
+  if (!p) return;
+  if (!confirm(`确定要删除关系"${p.name}"吗？\n\n源：${p.dir1}\n目标：${p.dir2}`)) return;
+  try {
+    await window.api.deleteProfile(state.activeProfileId);
+    state.activeProfileId = null;
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.__profileFilePath = data.filePath || '';
+    renderProfileSelect();
+    updateButtons();
+    setStatus('🗑', `已删除关系：${p.name}`);
+  } catch (err) {
+    setStatus('❌', `删除关系失败：${err.message}`);
+  }
+});
 
 // ---------- 渲染差异列表 ----------
 function renderDiffList() {
@@ -656,6 +833,9 @@ el.btnIgnoreClear.addEventListener('click', async () => {
 setStatus('⏸', '请选择两个文件夹后开始比对');
 updateButtons();
 setIgnoreExpanded(false);
+
+// 启动时加载文件夹关系列表（如有上次活动关系会自动应用到 dir1/dir2）
+loadProfiles();
 
 // 启动时加载忽略规则：优先用户自定义（本地持久化），否则回退到内置默认
 (async () => {

@@ -599,3 +599,122 @@ ipcMain.handle('ignore:loadFromFolder', async (_event, folderPath) => {
     throw new Error(`读取忽略规则失败: ${err.message}`);
   }
 });
+
+// ============================================================================
+// 文件夹关系（profile）持久化
+// ============================================================================
+// 数据结构：{ version, profiles: [...], lastUsedProfileId }
+//   profile: { id, name, dir1, dir2, createdAt, lastUsedAt }
+const PROFILE_FILE = 'profiles.json';
+const PROFILE_VERSION = 1;
+
+/** profile 持久化文件路径（与 ignore-rules.txt 一致：cwd 优先 → userData） */
+function getProfilePath() {
+  const candidates = [process.cwd(), path.dirname(process.execPath)];
+  for (const dir of candidates) {
+    try {
+      fs.accessSync(dir, fs.constants.W_OK);
+      return path.join(dir, PROFILE_FILE);
+    } catch {
+      // 不可写，试下一个
+    }
+  }
+  return path.join(app.getPath('userData'), PROFILE_FILE);
+}
+
+/** 默认空 profile 数据 */
+function emptyProfileData() {
+  return { version: PROFILE_VERSION, profiles: [], lastUsedProfileId: null };
+}
+
+/** 读取 profile 数据（不存在或损坏则返回空数据） */
+async function readProfileData() {
+  const p = getProfilePath();
+  try {
+    const raw = await fsp.readFile(p, 'utf-8');
+    const data = JSON.parse(raw);
+    // 简单校验
+    if (!data || !Array.isArray(data.profiles)) return emptyProfileData();
+    return data;
+  } catch (err) {
+    if (err.code === 'ENOENT') return emptyProfileData();
+    // 损坏也不阻塞用户，备份原文件后回退到空
+    try {
+      await fsp.copyFile(p, p + '.bak.' + Date.now());
+    } catch {}
+    return emptyProfileData();
+  }
+}
+
+/** 写入 profile 数据 */
+async function writeProfileData(data) {
+  const p = getProfilePath();
+  await fsp.mkdir(path.dirname(p), { recursive: true });
+  await fsp.writeFile(p, JSON.stringify(data, null, 2), 'utf-8');
+  return p;
+}
+
+/** 生成 profile id */
+function genProfileId() {
+  return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+}
+
+ipcMain.handle('profile:list', async () => {
+  const data = await readProfileData();
+  return {
+    profiles: data.profiles,
+    lastUsedProfileId: data.lastUsedProfileId,
+    filePath: getProfilePath()
+  };
+});
+
+ipcMain.handle('profile:save', async (_event, { name, dir1, dir2 }) => {
+  if (!dir1 || !dir2) throw new Error('必须同时指定源和目标文件夹');
+  const data = await readProfileData();
+  const now = new Date().toISOString();
+  const profile = {
+    id: genProfileId(),
+    name: (name || '').trim() || `${path.basename(dir1)} → ${path.basename(dir2)}`,
+    dir1,
+    dir2,
+    createdAt: now,
+    lastUsedAt: now
+  };
+  data.profiles.push(profile);
+  data.lastUsedProfileId = profile.id;
+  await writeProfileData(data);
+  return { success: true, profile, filePath: getProfilePath() };
+});
+
+ipcMain.handle('profile:delete', async (_event, id) => {
+  if (!id) throw new Error('缺少 profile id');
+  const data = await readProfileData();
+  const before = data.profiles.length;
+  data.profiles = data.profiles.filter((p) => p.id !== id);
+  if (data.profiles.length === before) {
+    throw new Error('未找到该关系');
+  }
+  if (data.lastUsedProfileId === id) {
+    data.lastUsedProfileId = null;
+  }
+  await writeProfileData(data);
+  return { success: true, filePath: getProfilePath() };
+});
+
+ipcMain.handle('profile:setLastUsed', async (_event, id) => {
+  const data = await readProfileData();
+  if (id !== null && id !== undefined) {
+    const exists = data.profiles.some((p) => p.id === id);
+    if (!exists) throw new Error('关系不存在');
+    // 更新 lastUsedAt
+    const profile = data.profiles.find((p) => p.id === id);
+    profile.lastUsedAt = new Date().toISOString();
+  }
+  data.lastUsedProfileId = id || null;
+  await writeProfileData(data);
+  return { success: true };
+});
+
+ipcMain.handle('profile:getPath', () => {
+  return getProfilePath();
+});

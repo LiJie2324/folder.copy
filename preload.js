@@ -50,5 +50,13 @@ contextBridge.exposeInMainWorld('api', {
     const handler = () => callback();
     ipcRenderer.on('action:reset', handler);
     return () => ipcRenderer.removeListener('action:reset', handler);
-  }
+  },
+
+  // ----- 文件夹关系（profile）-----
+  listProfiles: () => ipcRenderer.invoke('profile:list'),
+  saveProfile: (name, dir1, dir2) =>
+    ipcRenderer.invoke('profile:save', { name, dir1, dir2 }),
+  deleteProfile: (id) => ipcRenderer.invoke('profile:delete', id),
+  setLastUsedProfile: (id) => ipcRenderer.invoke('profile:setLastUsed', id),
+  getProfilePath: () => ipcRenderer.invoke('profile:getPath')
 });
