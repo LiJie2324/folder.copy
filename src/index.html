@@ -27,18 +27,14 @@
 
     <!-- 主体 -->
     <main class="main" data-page-node-id="H67UQ9WklwIU2qbN7aAvYD">
-      <!-- 文件夹关系管理 -->
+      <!-- 文件夹关系管理（tab 标签） -->
       <section class="card profile-card" data-page-node-id="PROF-CARD-001">
-        <div class="profile-row" data-page-node-id="PROF-ROW-001">
-          <span class="profile-label" data-page-node-id="PROF-LBL-001">🔗 关系</span>
-          <select id="profile-select" class="profile-select" data-page-node-id="PROF-SEL-001" title="选择已保存的源/目标文件夹关系">
-            <option value="">— 暂未选择关系 —</option>
-          </select>
-          <button id="btn-profile-save" class="btn btn-ghost" type="button" disabled data-page-node-id="PROF-BTN-001" title="把当前源/目标文件夹保存为新关系">
-            💾 保存为关系
-          </button>
-          <button id="btn-profile-delete" class="btn btn-ghost" type="button" disabled data-page-node-id="PROF-BTN-002" title="删除当前选中的关系">
-            🗑 删除
+        <div class="profile-tabs-wrap" data-page-node-id="PROF-TABS-001">
+          <div class="profile-tabs" id="profile-tabs" role="tablist" data-page-node-id="PROF-TBS-001">
+            <span class="profile-empty-hint" id="profile-empty-hint" data-page-node-id="PROF-EMPTY-001">暂无关系</span>
+          </div>
+          <button id="btn-profile-add" class="profile-add-btn" type="button" title="把当前源/目标文件夹保存为新关系" data-page-node-id="PROF-ADD-001" disabled>
+            <span aria-hidden="true">+</span>
           </button>
         </div>
         <div class="profile-path" id="profile-path" data-page-node-id="PROF-PATH-001" title="关系数据文件路径"></div>

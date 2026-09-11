@@ -63,9 +63,9 @@ const el = {
   btnIgnoreClear: $('btn-ignore-clear'),
   ignoreCard: document.querySelector('.ignore-card'),
   // 文件夹关系
-  profileSelect: $('profile-select'),
-  btnProfileSave: $('btn-profile-save'),
-  btnProfileDelete: $('btn-profile-delete'),
+  profileTabs: $('profile-tabs'),
+  profileEmptyHint: $('profile-empty-hint'),
+  btnProfileAdd: $('btn-profile-add'),
   profilePath: $('profile-path')
 };
 
@@ -100,8 +100,7 @@ function updateButtons() {
   el.btnCopy.disabled = !state.diffs.length || (window.__busy === true);
   el.btnDeleteExtras.disabled = !state.extras.length || (window.__busy === true);
   // 关系按钮联动
-  el.btnProfileSave.disabled = !ready; // 两个文件夹都选了且不同 → 可保存
-  el.btnProfileDelete.disabled = !state.activeProfileId;
+  el.btnProfileAdd.disabled = !ready; // 两个文件夹都选了且不同 → 可"+"
 }
 
 function setBusy(busy) {
@@ -311,27 +310,40 @@ function resetAll() {
 // 文件夹关系（profile）管理
 // ============================================================================
 
-/** 刷新关系下拉框，保留当前选中的 activeProfileId */
-function renderProfileSelect() {
-  const sel = el.profileSelect;
-  sel.innerHTML = '';
-  // 顶部"未选择"占位
-  const placeholder = document.createElement('option');
-  placeholder.value = '';
-  placeholder.textContent = state.profiles.length
-    ? '— 暂未选择 —'
-    : '— 暂无保存的关系 —';
-  sel.appendChild(placeholder);
+/** 刷新关系 tab 列表，保留当前选中的 activeProfileId */
+function renderProfileTabs() {
+  const wrap = el.profileTabs;
+  // 移除所有现有 tab 元素（保留 .profile-empty-hint 占位）
+  wrap.querySelectorAll('.profile-tab').forEach((n) => n.remove());
 
   for (const p of state.profiles) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = `${p.name}  (${baseName(p.dir1)} → ${baseName(p.dir2)})`;
-    opt.title = `${p.dir1}\n  →\n${p.dir2}`;
-    if (p.id === state.activeProfileId) opt.selected = true;
-    sel.appendChild(opt);
+    const tab = document.createElement('div');
+    tab.className = 'profile-tab' + (p.id === state.activeProfileId ? ' active' : '');
+    tab.dataset.id = p.id;
+    tab.setAttribute('role', 'tab');
+    tab.title = `${p.dir1}\n  →\n${p.dir2}`;
+
+    const name = document.createElement('span');
+    name.className = 'tab-name';
+    name.textContent = p.name;
+    tab.appendChild(name);
+
+    const close = document.createElement('button');
+    close.className = 'tab-close';
+    close.type = 'button';
+    close.dataset.action = 'close';
+    close.dataset.id = p.id;
+    close.title = '删除此关系';
+    close.setAttribute('aria-label', `关闭 ${p.name}`);
+    close.textContent = '×';
+    tab.appendChild(close);
+
+    wrap.appendChild(tab);
   }
-  el.profileSelect.disabled = state.profiles.length === 0;
+
+  // 暂无关系时显示占位
+  el.profileEmptyHint.style.display = state.profiles.length === 0 ? '' : 'none';
+
   el.profilePath.textContent = state.__profileFilePath
     ? `关系文件：${state.__profileFilePath}`
     : '';
@@ -361,7 +373,7 @@ function syncProfileBindingAfterFolderChange() {
       state.activeProfileId = null;
     }
   }
-  renderProfileSelect();
+  renderProfileTabs();
   updateButtons();
 }
 
@@ -386,23 +398,15 @@ async function loadProfiles() {
         state.activeProfileId = null;
       }
     }
-    renderProfileSelect();
+    renderProfileTabs();
     updateButtons();
   } catch (err) {
     setStatus('❌', `加载关系列表失败：${err.message}`);
   }
 }
 
-/** 切换到选中的关系（写入主进程 + 应用到 dir1/dir2） */
-el.profileSelect.addEventListener('change', async () => {
-  const id = el.profileSelect.value;
-  if (!id) {
-    // 用户选回"暂未选择"占位
-    state.activeProfileId = null;
-    await window.api.setLastUsedProfile(null).catch(() => {});
-    updateButtons();
-    return;
-  }
+/** 应用某个关系：填 dir1/dir2 + 写主进程 + 更新 UI */
+async function activateProfile(id) {
   const p = state.profiles.find((x) => x.id === id);
   if (!p) return;
   state.activeProfileId = id;
@@ -420,52 +424,70 @@ el.profileSelect.addEventListener('change', async () => {
   updateDiffStats();
   resetProgress();
   setStatus('🔗', `已切换到关系：${p.name}`);
+  renderProfileTabs();
   try {
     await window.api.setLastUsedProfile(id);
   } catch (err) {
     setStatus('❌', `设置活动关系失败：${err.message}`);
   }
   updateButtons();
+}
+
+/** 事件委托：tab 列表统一监听 click，分发到切换 / 删除 */
+el.profileTabs.addEventListener('click', async (e) => {
+  const closeBtn = e.target.closest('.tab-close');
+  if (closeBtn) {
+    e.stopPropagation();
+    await deleteProfileById(closeBtn.dataset.id);
+    return;
+  }
+  const tab = e.target.closest('.profile-tab');
+  if (tab && tab.dataset.id) {
+    if (tab.classList.contains('active')) return; // 当前已激活，不重复
+    await activateProfile(tab.dataset.id);
+  }
 });
 
-/** 把当前 dir1/dir2 保存为新关系 */
-el.btnProfileSave.addEventListener('click', async () => {
+/** 按 id 删除关系（可独立调用） */
+async function deleteProfileById(id) {
+  if (!id) return;
+  const p = state.profiles.find((x) => x.id === id);
+  if (!p) return;
+  if (!confirm(`确定要删除关系"${p.name}"吗？\n\n源：${p.dir1}\n目标：${p.dir2}`)) return;
+  try {
+    await window.api.deleteProfile(id);
+    if (state.activeProfileId === id) {
+      state.activeProfileId = null;
+      await window.api.setLastUsedProfile(null).catch(() => {});
+    }
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.__profileFilePath = data.filePath || '';
+    renderProfileTabs();
+    updateButtons();
+    setStatus('🗑', `已删除关系：${p.name}`);
+  } catch (err) {
+    setStatus('❌', `删除关系失败：${err.message}`);
+  }
+}
+
+/** "+" 按钮：把当前 dir1/dir2 保存为新关系（自动设为激活） */
+el.btnProfileAdd.addEventListener('click', async () => {
   if (!state.dir1 || !state.dir2) return;
   const defaultName = `${baseName(state.dir1)} → ${baseName(state.dir2)}`;
   const name = prompt('为这个关系起个名字：', defaultName);
   if (name === null) return; // 取消
   try {
     const res = await window.api.saveProfile(name, state.dir1, state.dir2);
-    // 重新拉取关系列表
     const data = await window.api.listProfiles();
     state.profiles = data.profiles || [];
     state.activeProfileId = res.profile.id;
     state.__profileFilePath = data.filePath || '';
-    renderProfileSelect();
+    renderProfileTabs();
     updateButtons();
     setStatus('✅', `已保存关系：${res.profile.name}`);
   } catch (err) {
     setStatus('❌', `保存关系失败：${err.message}`);
-  }
-});
-
-/** 删除当前选中的关系 */
-el.btnProfileDelete.addEventListener('click', async () => {
-  if (!state.activeProfileId) return;
-  const p = state.profiles.find((x) => x.id === state.activeProfileId);
-  if (!p) return;
-  if (!confirm(`确定要删除关系"${p.name}"吗？\n\n源：${p.dir1}\n目标：${p.dir2}`)) return;
-  try {
-    await window.api.deleteProfile(state.activeProfileId);
-    state.activeProfileId = null;
-    const data = await window.api.listProfiles();
-    state.profiles = data.profiles || [];
-    state.__profileFilePath = data.filePath || '';
-    renderProfileSelect();
-    updateButtons();
-    setStatus('🗑', `已删除关系：${p.name}`);
-  } catch (err) {
-    setStatus('❌', `删除关系失败：${err.message}`);
   }
 });
 
