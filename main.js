@@ -535,17 +535,24 @@ ipcMain.handle('ignore:getDefault', async () => {
 const USER_IGNORE_FILE = 'ignore-rules.txt';
 
 /** 用户自定义忽略规则的持久化路径
- * 优先放到程序可执行文件所在目录（便携版 exe 同级，规则跟着程序走），
- * 若该目录不可写（如 macOS 安装到 /Applications）则回退到 userData。
+ *
+ * 优先级（找到一个能写的就停）：
+ *   1. process.cwd()                  — 双击 .exe 时 cwd 通常就是 .exe 所在目录（最直观）
+ *   2. path.dirname(process.execPath) — dev 模式 / macOS .app / 一些边缘场景
+ *   3. app.getPath('userData')        — 上面都不可写时（如 macOS 装到 /Applications）
+ *
+ * 说明：electron-builder 的 portable 模式会把 .exe 解压到临时目录运行，
+ * 此时 process.execPath 指向临时目录，文件不可见；用 process.cwd() 才能
+ * 把规则真正写到用户双击 .exe 那个目录。
  */
 function getUserIgnorePath() {
-  if (app.isPackaged) {
-    const exeDir = path.dirname(process.execPath);
+  const candidates = [process.cwd(), path.dirname(process.execPath)];
+  for (const dir of candidates) {
     try {
-      fs.accessSync(exeDir, fs.constants.W_OK);
-      return path.join(exeDir, USER_IGNORE_FILE);
+      fs.accessSync(dir, fs.constants.W_OK);
+      return path.join(dir, USER_IGNORE_FILE);
     } catch {
-      // 不可写，回退到 userData
+      // 该目录不可写，试下一个
     }
   }
   return path.join(app.getPath('userData'), USER_IGNORE_FILE);
@@ -561,7 +568,12 @@ ipcMain.handle('ignore:loadUser', async () => {
   }
 });
 
-/** 保存用户自定义忽略规则（持久化到 userData） */
+/** 获取用户忽略规则文件的当前路径（用于 UI 展示） */
+ipcMain.handle('ignore:getPath', () => {
+  return getUserIgnorePath();
+});
+
+/** 保存用户自定义忽略规则 */
 ipcMain.handle('ignore:saveUser', async (_event, content) => {
   try {
     const p = getUserIgnorePath();

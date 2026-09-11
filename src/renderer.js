@@ -436,10 +436,16 @@ function countValidRules(text) {
 }
 
 /** 更新忽略规则徽章和来源显示 */
+let userIgnorePath = ''; // 启动时异步获取，持久化规则文件的实际路径
+
 function updateIgnoreBadge() {
   const count = countValidRules(state.ignoreRulesText);
   el.ignoreBadge.textContent = `${count} 条`;
-  el.ignoreSource.textContent = state.ignoreSource ? `· 来源：${state.ignoreSource}` : '';
+  const sourceLabel = state.ignoreSource
+    ? `· 来源：${state.ignoreSource}${userIgnorePath ? ` · ${userIgnorePath}` : ''}`
+    : (userIgnorePath ? `· ${userIgnorePath}` : '');
+  el.ignoreSource.textContent = sourceLabel;
+  el.ignoreSource.title = userIgnorePath || '';
 }
 
 // ---------- 忽略规则：展开/折叠 ----------
@@ -592,6 +598,13 @@ setIgnoreExpanded(false);
 // 启动时加载忽略规则：优先用户自定义（本地持久化），否则回退到内置默认
 (async () => {
   try {
+    // 先拿到规则文件实际路径，UI 上展示给用户
+    try {
+      userIgnorePath = await window.api.getUserIgnorePath();
+    } catch {
+      userIgnorePath = '';
+    }
+
     const userText = await window.api.loadUserIgnore();
     if (userText !== null) {
       // 用户之前保存过自定义规则，优先使用

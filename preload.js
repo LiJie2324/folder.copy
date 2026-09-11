@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('api', {
   // 读取用户自定义忽略规则（本地持久化，不存在返回 null）
   loadUserIgnore: () => ipcRenderer.invoke('ignore:loadUser'),
 
+  // 获取用户忽略规则文件实际路径
+  getUserIgnorePath: () => ipcRenderer.invoke('ignore:getPath'),
+
   // 保存用户自定义忽略规则（本地持久化）
   saveUserIgnore: (content) => ipcRenderer.invoke('ignore:saveUser', content),
 
