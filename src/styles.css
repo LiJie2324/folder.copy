@@ -114,6 +114,39 @@
   color: var(--text-muted);
   word-break: break-all;
 }
+/* 内嵌命名表单：点 + 按钮时展开，默认隐藏 */
+.profile-name-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f9fafb;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.profile-name-form.hidden {
+  display: none;
+}
+.profile-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card-bg);
+  font-size: 13px;
+  color: var(--text);
+  outline: none;
+}
+.profile-name-input:focus {
+  border-color: #6d28d9;
+  box-shadow: 0 0 0 2px rgba(109, 40, 217, 0.15);
+}
+.btn-sm {
+  padding: 4px 12px !important;
+  font-size: 12px !important;
+}
 
 /* styles.css - 现代简洁的浅色风格 */
 * {

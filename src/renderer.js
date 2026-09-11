@@ -65,6 +65,10 @@ const el = {
   // 文件夹关系
   profileTabs: $('profile-tabs'),
   profileEmptyHint: $('profile-empty-hint'),
+  profileNameForm: $('profile-name-form'),
+  profileNameInput: $('profile-name-input'),
+  profileNameOk: $('profile-name-ok'),
+  profileNameCancel: $('profile-name-cancel'),
   btnProfileAdd: $('btn-profile-add'),
   profilePath: $('profile-path')
 };
@@ -472,10 +476,11 @@ async function deleteProfileById(id) {
   }
 }
 
-/** "+" 按钮：把当前 dir1/dir2 保存为新关系（自动设为激活）
- * 始终可点，缺条件时给用户清晰提示，不做"按钮灰着没反应"的体验
+/** "+" 按钮：弹出内嵌命名表单，让用户给关系起名字
+ * 始终可点。缺条件时给提示（不再依赖浏览器原生 prompt——Electron 里 prompt 偶发被禁用）
  */
-el.btnProfileAdd.addEventListener('click', async () => {
+el.btnProfileAdd.addEventListener('click', (e) => {
+  e.stopPropagation(); // 防止冒泡到 #profile-tabs 的事件委托器
   if (!state.dir1) {
     setStatus('⚠️', '请先选择源文件夹');
     return;
@@ -488,9 +493,23 @@ el.btnProfileAdd.addEventListener('click', async () => {
     setStatus('⚠️', '源和目标不能是同一个文件夹');
     return;
   }
+  // 展开内嵌命名表单，预填默认值并自动 focus
   const defaultName = `${baseName(state.dir1)} → ${baseName(state.dir2)}`;
-  const name = prompt('为这个关系起个名字：', defaultName);
-  if (name === null) return; // 取消
+  el.profileNameInput.value = defaultName;
+  el.profileNameForm.classList.remove('hidden');
+  el.profileNameInput.focus();
+  el.profileNameInput.select();
+  setStatus('✏️', '请输入关系名字，然后按保存');
+});
+
+/** 命名表单：保存按钮 */
+el.profileNameOk.addEventListener('click', async () => {
+  const name = (el.profileNameInput.value || '').trim();
+  if (!name) {
+    setStatus('⚠️', '名字不能为空');
+    el.profileNameInput.focus();
+    return;
+  }
   try {
     const res = await window.api.saveProfile(name, state.dir1, state.dir2);
     const data = await window.api.listProfiles();
@@ -498,11 +517,32 @@ el.btnProfileAdd.addEventListener('click', async () => {
     state.activeProfileId = res.profile.id;
     state.__profileFilePath = data.filePath || '';
     renderProfileTabs();
+    updateButtons();
+    cancelProfileNameForm();
     setStatus('✅', `已保存关系：${res.profile.name}`);
   } catch (err) {
     setStatus('❌', `保存关系失败：${err.message}`);
   }
 });
+
+/** 命名表单：取消按钮 */
+el.profileNameCancel.addEventListener('click', cancelProfileNameForm);
+
+/** 命名表单：Enter 保存，Esc 取消 */
+el.profileNameInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    el.profileNameOk.click();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    cancelProfileNameForm();
+  }
+});
+
+function cancelProfileNameForm() {
+  el.profileNameForm.classList.add('hidden');
+  el.profileNameInput.value = '';
+}
 
 // ---------- 渲染差异列表 ----------
 function renderDiffList() {

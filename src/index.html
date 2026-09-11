@@ -38,6 +38,19 @@
           </button>
         </div>
         <div class="profile-path" id="profile-path" data-page-node-id="PROF-PATH-001" title="关系数据文件路径"></div>
+        <!-- 内嵌命名表单（默认隐藏），点 + 按钮时展开 -->
+        <div class="profile-name-form hidden" id="profile-name-form" data-page-node-id="PROF-NAME-001">
+          <input
+            type="text"
+            id="profile-name-input"
+            class="profile-name-input"
+            placeholder="为这个关系起个名字"
+            maxlength="60"
+            data-page-node-id="PROF-NAME-IN-001"
+          />
+          <button id="profile-name-ok" class="btn btn-primary btn-sm" type="button" data-page-node-id="PROF-NAME-OK-001">保存</button>
+          <button id="profile-name-cancel" class="btn btn-ghost btn-sm" type="button" data-page-node-id="PROF-NAME-CANCEL-001">取消</button>
+        </div>
       </section>
 
       <!-- 文件夹选择 -->
