@@ -12,7 +12,11 @@ const state = {
   deleteResults: null,
   ignoreRulesText: '',
   ignoreSource: '内置默认',  // '内置默认' | '源文件夹' | '自定义'
-  ignoreExpanded: false
+  ignoreExpanded: false,
+  // 忽略规则保存状态：'saved' | 'dirty' | 'saving' | 'error'
+  // dirty = 编辑了但还没存盘；saving = 防抖到点了正在写；saved = 已落盘；error = 写盘失败
+  saveState: 'saved',
+  lastSavedAt: null  // 上次成功保存的时间（Date）
 };
 
 // ---------- DOM 引用 ----------
@@ -46,6 +50,7 @@ const el = {
   ignoreBody: $('ignore-body'),
   ignoreBadge: $('ignore-badge'),
   ignoreSource: $('ignore-source'),
+  ignoreSaveState: $('ignore-save-state'),
   ignoreToggleBtn: $('btn-ignore-toggle'),
   ignoreToggleIcon: $('ignore-toggle-icon'),
   ignoreToggleText: $('ignore-toggle-text'),
@@ -470,12 +475,68 @@ el.ignoreToggleBtn.addEventListener('click', (e) => {
 // ---------- 忽略规则：实时统计 ----------
 let ignoreSaveTimer = null;
 
-/** 把当前 textarea 内容持久化到本地用户数据目录（防抖，避免频繁写盘） */
+/** 更新保存状态徽章 */
+function updateSaveState() {
+  const el2 = el.ignoreSaveState;
+  el2.classList.remove('saved', 'dirty', 'saving', 'error');
+  el2.classList.add(state.saveState);
+  if (state.saveState === 'saved') {
+    if (state.lastSavedAt) {
+      const hh = String(state.lastSavedAt.getHours()).padStart(2, '0');
+      const mm = String(state.lastSavedAt.getMinutes()).padStart(2, '0');
+      const ss = String(state.lastSavedAt.getSeconds()).padStart(2, '0');
+      el2.textContent = `✓ 已保存 ${hh}:${mm}:${ss}`;
+    } else {
+      el2.textContent = '✓ 已保存';
+    }
+    el2.title = '规则已保存到本地文件';
+  } else if (state.saveState === 'dirty') {
+    el2.textContent = '● 未保存';
+    el2.title = '有未保存的修改，停止编辑后会自动保存';
+  } else if (state.saveState === 'saving') {
+    el2.textContent = '⟳ 保存中…';
+    el2.title = '正在写入本地文件';
+  } else if (state.saveState === 'error') {
+    el2.textContent = '⚠ 保存失败';
+    el2.title = '写入本地文件失败，详见底部状态栏';
+  }
+}
+
+/** 真正执行一次保存（被 schedule + persistNow 复用） */
+async function doSaveUserIgnore() {
+  const snapshot = el.ignoreTextarea.value; // 拍下保存时刻的内容
+  state.saveState = 'saving';
+  updateSaveState();
+  try {
+    const res = await window.api.saveUserIgnore(snapshot);
+    // 只有当 textarea 内容没变（即期间用户没继续编辑）才标"已保存"
+    // 否则用户在等保存完成期间又改了，状态应回到 dirty 让用户看到
+    if (el.ignoreTextarea.value === snapshot) {
+      state.saveState = 'saved';
+      state.lastSavedAt = new Date();
+    } else {
+      state.saveState = 'dirty';
+    }
+    updateSaveState();
+    return res;
+  } catch (err) {
+    state.saveState = el.ignoreTextarea.value === snapshot ? 'error' : 'dirty';
+    updateSaveState();
+    throw err;
+  }
+}
+
+/** 把当前 textarea 内容持久化到本地（防抖，避免频繁写盘） */
 function scheduleSaveUserIgnore(delay = 400) {
   clearTimeout(ignoreSaveTimer);
+  // 进入 dirty：给用户即时反馈"我有未保存的改动"
+  if (state.saveState !== 'dirty') {
+    state.saveState = 'dirty';
+    updateSaveState();
+  }
   ignoreSaveTimer = setTimeout(() => {
-    window.api.saveUserIgnore(el.ignoreTextarea.value).catch(() => {
-      /* 静默失败，不打断用户 */
+    doSaveUserIgnore().catch(() => {
+      /* doSaveUserIgnore 内部已设 error 状态 */
     });
   }, delay);
 }
@@ -483,8 +544,8 @@ function scheduleSaveUserIgnore(delay = 400) {
 /** 立即持久化当前 textarea 内容到本地 */
 function persistUserIgnoreNow() {
   clearTimeout(ignoreSaveTimer);
-  return window.api.saveUserIgnore(el.ignoreTextarea.value).catch(() => {
-    /* 静默失败 */
+  return doSaveUserIgnore().catch(() => {
+    /* 静默 */
   });
 }
 
@@ -580,7 +641,7 @@ el.btnIgnoreLoad.addEventListener('click', async () => {
 });
 
 // ---------- 忽略规则：清空 ----------
-el.btnIgnoreClear.addEventListener('click', () => {
+el.btnIgnoreClear.addEventListener('click', async () => {
   if (el.ignoreTextarea.value.trim() === '') return;
   if (!confirm('确定要清空所有忽略规则吗？')) return;
   el.ignoreTextarea.value = '';
@@ -588,7 +649,7 @@ el.btnIgnoreClear.addEventListener('click', () => {
   state.ignoreSource = '';
   updateIgnoreBadge();
   // 持久化清空状态：下次启动保持为空
-  window.api.saveUserIgnore('').catch(() => {});
+  await persistUserIgnoreNow();
 });
 
 // ---------- 初始化 ----------
@@ -619,6 +680,7 @@ setIgnoreExpanded(false);
       state.ignoreSource = '内置默认';
     }
     updateIgnoreBadge();
+    updateSaveState();
   } catch (err) {
     // 静默失败，不阻塞 UI
   }

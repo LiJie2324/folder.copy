@@ -618,6 +618,36 @@ html, body {
   color: var(--text-muted);
 }
 
+/* 忽略规则保存状态徽章：已保存 / 未保存 / 保存中 / 保存失败 */
+.ignore-save-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  margin-left: 6px;
+  font-size: 12px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  transition: background-color 0.2s, color 0.2s;
+}
+.ignore-save-state:empty { display: none; }
+.ignore-save-state.saved {
+  background: #dcfce7;
+  color: #166534;
+}
+.ignore-save-state.dirty {
+  background: #fef3c7;
+  color: #92400e;
+}
+.ignore-save-state.saving {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.ignore-save-state.error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
 .ignore-header-actions {
   display: flex;
   gap: 6px;
