@@ -311,6 +311,12 @@ ipcMain.handle('dialog:selectFolder', async (_event, defaultPath) => {
   return result.filePaths[0];
 });
 
+// v1.0.16 新增：返回 app.getVersion()（自动从 package.json 读取），
+// 给 UI footer 显示用。避免把版本号硬编码到 HTML，跟 build 版本脱钩。
+ipcMain.handle('app:getVersion', () => {
+  return app.getVersion();
+});
+
 // 比对文件夹
 ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) => {
   if (isBusy) throw new Error('任务进行中，请稍候');

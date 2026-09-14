@@ -71,7 +71,8 @@ const el = {
   profileNameCancel: $('profile-name-cancel'),
   btnProfileAdd: $('btn-profile-add'),
   btnProfileSave: $('btn-profile-save'),  // v1.0.15 新增：保存当前 tab 修改到当前关系
-  profilePath: $('profile-path')
+  profilePath: $('profile-path'),
+  appVersion: $('app-version')  // v1.0.16：footer 版本号（从 package.json 动态读）
 };
 
 // ---------- 状态管理 ----------
@@ -1011,6 +1012,19 @@ setIgnoreExpanded(false);
 
 // 启动时加载文件夹关系列表（如有上次活动关系会自动应用到 dir1/dir2）
 loadProfiles();
+
+// v1.0.16：把 footer 的版本号从主进程的 package.json 拉过来填上。
+//   之前 HTML 里写死成 "v1.0"，跟实际 build 版本脱钩；改成启动时拉一次。
+(async () => {
+  try {
+    const v = await window.api.getAppVersion();
+    if (el.appVersion && v) {
+      el.appVersion.textContent = `Folder Diff v${v} · 基于 SHA-256 内容哈希比对`;
+    }
+  } catch {
+    /* 拉不到版本号就不更新，留占位符 */
+  }
+})();
 
 // 启动时加载忽略规则：优先用户自定义（本地持久化），否则回退到内置默认
 (async () => {

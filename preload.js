@@ -3,6 +3,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  // 获取应用版本号（v1.0.16：动态从 package.json 读，不再硬编码到 HTML）
+  getAppVersion: () => ipcRenderer.invoke('app:getVersion'),
+
   // 选择目录（v1.0.14 起接受 defaultPath，渲染层用来指定起点目录）
   selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
 
