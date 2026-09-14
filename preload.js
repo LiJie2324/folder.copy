@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('api', {
   listProfiles: () => ipcRenderer.invoke('profile:list'),
   saveProfile: (name, dir1, dir2) =>
     ipcRenderer.invoke('profile:save', { name, dir1, dir2 }),
+  updateProfile: (id, name, dir1, dir2) =>
+    ipcRenderer.invoke('profile:update', { id, name, dir1, dir2 }),
   deleteProfile: (id) => ipcRenderer.invoke('profile:delete', id),
   setLastUsedProfile: (id) => ipcRenderer.invoke('profile:setLastUsed', id),
   getProfilePath: () => ipcRenderer.invoke('profile:getPath')

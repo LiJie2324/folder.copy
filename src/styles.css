@@ -108,6 +108,44 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* 💾 保存当前关系：跟 + 按钮同布局，绿色提示"有未保存修改"时可点 */
+.profile-save-btn {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px dashed var(--border-strong);
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 6px 6px 0 0;
+  font-size: 14px;
+  cursor: pointer;
+  position: relative;
+  top: 1px;
+  flex-shrink: 0;
+  padding: 0;
+  line-height: 1;
+  margin-left: 4px;
+}
+.profile-save-btn:not(:disabled) {
+  /* 有未保存修改：浅绿底强调提示 */
+  background: #d1fae5;
+  color: #047857;
+  border-color: #10b981;
+  border-style: solid;
+}
+.profile-save-btn:hover:not(:disabled) {
+  background: #a7f3d0;
+  color: #065f46;
+  border-color: #047857;
+}
+.profile-save-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 .profile-path {
   margin-top: 8px;
   font-size: 11px;

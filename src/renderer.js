@@ -70,6 +70,7 @@ const el = {
   profileNameOk: $('profile-name-ok'),
   profileNameCancel: $('profile-name-cancel'),
   btnProfileAdd: $('btn-profile-add'),
+  btnProfileSave: $('btn-profile-save'),  // v1.0.15 新增：保存当前 tab 修改到当前关系
   profilePath: $('profile-path')
 };
 
@@ -106,6 +107,28 @@ function updateButtons() {
   // "+" 按钮：始终可点，点的时候检查状态给反馈（避免"按钮灰着没反应"的错觉）
   // 只要文件 IO 没冲突就不禁
   el.btnProfileAdd.disabled = window.__busy === true;
+  // 💾 按钮（v1.0.15）：当前激活的关系存在 AND state.dir1/dir2 都已选 AND
+  //   与当前关系的 dir1/dir2 不一致 → 视为"有未保存的修改"，可点。
+  //   这样用户在 tab2 上改完 dir1/dir2，💾 按钮亮起，点一下就写回 P2。
+  if (el.btnProfileSave) {
+    const p = state.activeProfileId
+      ? state.profiles.find((x) => x.id === state.activeProfileId)
+      : null;
+    const canSave = !!(
+      p &&
+      state.dir1 &&
+      state.dir2 &&
+      state.dir1 !== state.dir2 &&
+      (p.dir1 !== state.dir1 || p.dir2 !== state.dir2) &&
+      window.__busy !== true
+    );
+    el.btnProfileSave.disabled = !canSave;
+    el.btnProfileSave.title = canSave
+      ? `保存当前源/目标文件夹到关系"${p.name}"`
+      : (p
+          ? `当前关系"${p.name}"已是最新，无需保存`
+          : '请先激活一个关系');
+  }
 }
 
 function setBusy(busy) {
@@ -574,6 +597,52 @@ function cancelProfileNameForm() {
   el.profileNameForm.classList.add('hidden');
   el.profileNameInput.value = '';
 }
+
+/** 💾 按钮（v1.0.15）：把 state.dir1/dir2 写回当前激活的关系
+ *
+ * 解决问题：在 tab2 改了 dir1/dir2 后，切走再切回看到的是 profile 创建时的
+ * 旧值（旧实现根本没让 UI 修改回流到 profile 数据里）。现在：
+ *   - 用户在激活的 profile 上改了 dir1/dir2 → 💾 自动亮起（updateButtons 判断）
+ *   - 点 💾 → 调 profile:update 把 dir1/dir2 写回 profile 的数据
+ *   - 写回后切走再切回，UI 输入框显示的才是修改后的值
+ *
+ * 与 `+` 按钮的关系：+ 永远"新建空槽"，💾 永远"保存当前 tab 的修改"，
+ * 两个语义清晰分开，不混用。
+ */
+el.btnProfileSave.addEventListener('click', async () => {
+  if (window.__busy) return;
+  if (!state.activeProfileId) {
+    setStatus('⚠️', '当前没有激活的关系');
+    return;
+  }
+  const p = state.profiles.find((x) => x.id === state.activeProfileId);
+  if (!p) return;
+  if (!state.dir1 || !state.dir2) {
+    setStatus('⚠️', '请先选择源和目标文件夹');
+    return;
+  }
+  if (state.dir1 === state.dir2) {
+    setStatus('⚠️', '源和目标不能是同一个文件夹');
+    return;
+  }
+  if (p.dir1 === state.dir1 && p.dir2 === state.dir2) {
+    setStatus('ℹ️', `当前关系"${p.name}"已是最新，无需保存`);
+    return;
+  }
+  try {
+    // name 传 null，让主进程保持原名
+    await window.api.updateProfile(p.id, null, state.dir1, state.dir2);
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.__profileFilePath = data.filePath || '';
+    // 刷新 UI tab 列表（dir1/dir2 改变 → title 改变）
+    renderProfileTabs();
+    updateButtons();
+    setStatus('💾', `已更新关系"${p.name}"的目录`);
+  } catch (err) {
+    setStatus('❌', `更新关系失败：${err.message}`);
+  }
+});
 
 // ---------- 渲染差异列表 ----------
 function renderDiffList() {

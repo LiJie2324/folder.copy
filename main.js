@@ -789,6 +789,30 @@ ipcMain.handle('profile:save', async (_event, { name, dir1, dir2 }) => {
   return { success: true, profile, filePath: getProfilePath() };
 });
 
+// v1.0.15 新增：把现有 profile 的 dir1/dir2/name 更新为新值
+// （不修改 id/createdAt，name 允许为空 → 用默认名）
+ipcMain.handle('profile:update', async (_event, { id, name, dir1, dir2 }) => {
+  if (!id) throw new Error('缺少 profile id');
+  const hasDir1 = !!(dir1 && String(dir1).trim());
+  const hasDir2 = !!(dir2 && String(dir2).trim());
+  if (hasDir1 !== hasDir2) {
+    throw new Error('源和目标文件夹必须同时指定或同时为空');
+  }
+  const data = await readProfileData();
+  const profile = data.profiles.find((p) => p.id === id);
+  if (!profile) throw new Error('未找到该关系');
+  profile.dir1 = hasDir1 ? dir1 : null;
+  profile.dir2 = hasDir2 ? dir2 : null;
+  // name 留空 → 维持原名；非空 → 用新名（trim 后）
+  if (typeof name === 'string' && name.trim()) {
+    profile.name = name.trim();
+  }
+  profile.lastUsedAt = new Date().toISOString();
+  data.lastUsedProfileId = id;
+  await writeProfileData(data);
+  return { success: true, profile, filePath: getProfilePath() };
+});
+
 ipcMain.handle('profile:delete', async (_event, id) => {
   if (!id) throw new Error('缺少 profile id');
   const data = await readProfileData();
