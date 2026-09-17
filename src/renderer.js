@@ -19,7 +19,18 @@ const state = {
   lastSavedAt: null,  // 上次成功保存的时间（Date）
   // 文件夹关系
   profiles: [],
-  activeProfileId: null  // 当前绑定的关系 id
+  activeProfileId: null,  // 当前绑定的关系 id
+  // v1.0.17：当前"UI 所属"的长任务（比对/拷贝/删除）。
+  // 切换 tab 时置 null（作废），这样旧任务的进度事件和结果回写
+  // 就不会再污染切换后的 tab 界面。
+  activeTask: null,
+  // v1.0.17：进度栅栏。
+  //   lastProgressTaskId = 最近收到的进度事件携带的主进程任务 id
+  //   progressFence     = 切 tab / 重置时把 lastProgressTaskId 抬高成栅栏，
+  //                       之后凡是 taskId <= fence 的进度事件（属于已作废的旧任务）
+  //                       一律丢弃，哪怕新任务已经开始了也不会被污染
+  lastProgressTaskId: 0,
+  progressFence: 0
 };
 
 // ---------- DOM 引用 ----------
@@ -140,6 +151,33 @@ function setBusy(busy) {
   updateButtons();
 }
 
+// ============================================================================
+// v1.0.17：UI 任务归属（防止"比对/拷贝时切换 tab，任务被带入新 tab"）
+// ============================================================================
+// 每个长任务（比对/拷贝/删除）发起时记录一个 token，token 里带上发起时的
+// profileId。onProgress 和 await 之后的"结果回写"都要先问 isUiTaskActive(token)：
+//   - 切 tab 时 invalidateUiTask() 会把 state.activeTask 置 null
+//   - 于是旧任务余下的进度事件、以及 await 完成后想写结果的动作，
+//     都会被判定为"已作废"，直接丢弃，不碰新 tab 的界面
+let uiTaskSeq = 0;
+
+/** 开始一个 UI 任务，返回 token（同时把它登记为"当前唯一有效任务"） */
+function beginUiTask(kind) {
+  const token = { seq: ++uiTaskSeq, kind, profileId: state.activeProfileId };
+  state.activeTask = token;
+  return token;
+}
+
+/** token 是否仍是当前有效任务（没被切 tab 作废、没被新任务顶替） */
+function isUiTaskActive(token) {
+  return state.activeTask === token;
+}
+
+/** 作废当前 UI 任务（切换 tab / 重置 / 重置任务时调用） */
+function invalidateUiTask() {
+  state.activeTask = null;
+}
+
 // ---------- 文件夹选择 ----------
 // v1.0.14：把 state.dir1/dir2 作为 defaultPath 传入，
 // 让 dialog 默认打开"上次选的目录"；空时主进程会回退到平台根（不是 home）。
@@ -225,12 +263,17 @@ el.btnCompare.addEventListener('click', async () => {
     return;
   }
 
+  // v1.0.17：登记 UI 任务归属。若期间用户切了 tab，
+  // token 会被 invalidate，下面的结果回写会被跳过。
+  const token = beginUiTask('compare');
+
   setBusy(true);
   setStatus('🔍', '正在比对文件夹...', true);
   setProgress(null, '准备中...');
 
   try {
     const data = await window.api.compareFolders(state.dir1, state.dir2, state.ignoreRulesText);
+    if (!isUiTaskActive(token)) return; // 已切换 tab → 丢弃结果，不碰新 tab 界面
     state.diffs = data.diffs;
     state.extras = data.extras || [];
     state.copyResults = null;
@@ -247,10 +290,21 @@ el.btnCompare.addEventListener('click', async () => {
         ? `发现 ${data.diffCount} 个差异文件、${data.extraCount} 个多余文件${skipMsg}`
         : '🎉 两个文件夹完全一致');
   } catch (err) {
-    setStatus('❌', `比对失败：${err.message}`);
-    setProgress(0, '');
+    if (!isUiTaskActive(token)) return; // 已切换 tab → 错误也不写到新 tab
+    if (err && err.message && err.message.indexOf('任务已取消') >= 0) {
+      setStatus('⏹', '比对已取消（你切换了关系）');
+      setProgress(0, '');
+    } else {
+      setStatus('❌', `比对失败：${err.message}`);
+      setProgress(0, '');
+    }
   } finally {
-    setBusy(false);
+    // 只有 token 还是当前有效任务时才解锁/清 token；
+    // 若已被切 tab 作废，切 tab 那一步已经处理过解锁了。
+    if (isUiTaskActive(token)) {
+      state.activeTask = null;
+      setBusy(false);
+    }
   }
 });
 
@@ -266,12 +320,18 @@ el.btnCopy.addEventListener('click', async () => {
   );
   if (!ok) return;
 
+  // v1.0.17：登记 UI 任务归属 + 快照参数（避免切 tab 后 state 被清空）
+  const token = beginUiTask('copy');
+  const targetDir2 = state.dir2;
+  const snapshotDiffs = state.diffs.slice();
+
   setBusy(true);
   setStatus('📋', '正在拷贝差异文件...', true);
   setProgress(0, '准备拷贝...');
 
   try {
-    const result = await window.api.copyDiffs(state.dir2, state.diffs);
+    const result = await window.api.copyDiffs(targetDir2, snapshotDiffs);
+    if (!isUiTaskActive(token)) return; // 已切换 tab → 丢弃结果
     state.copyResults = result;
     renderDiffList(); // 更新每项的拷贝状态
     showSummary(result, '📊 拷贝结果汇总');
@@ -279,9 +339,17 @@ el.btnCopy.addEventListener('click', async () => {
     setStatus(result.failCount === 0 ? '✅' : '⚠️',
       `拷贝完成：成功 ${result.successCount}，失败 ${result.failCount}`);
   } catch (err) {
-    setStatus('❌', `拷贝失败：${err.message}`);
+    if (!isUiTaskActive(token)) return;
+    if (err && err.message && err.message.indexOf('任务已取消') >= 0) {
+      setStatus('⏹', '拷贝已取消（你切换了关系），已拷贝的文件不会回滚');
+    } else {
+      setStatus('❌', `拷贝失败：${err.message}`);
+    }
   } finally {
-    setBusy(false);
+    if (isUiTaskActive(token)) {
+      state.activeTask = null;
+      setBusy(false);
+    }
   }
 });
 
@@ -297,12 +365,17 @@ el.btnDeleteExtras.addEventListener('click', async () => {
   );
   if (!ok) return;
 
+  // v1.0.17：登记 UI 任务归属 + 快照参数
+  const token = beginUiTask('delete');
+  const snapshotExtras = state.extras.slice();
+
   setBusy(true);
   setStatus('🗑', '正在删除多余文件...', true);
   setProgress(0, '准备删除...');
 
   try {
-    const result = await window.api.deleteExtras(state.extras);
+    const result = await window.api.deleteExtras(snapshotExtras);
+    if (!isUiTaskActive(token)) return; // 已切换 tab → 丢弃结果
     state.deleteResults = result;
     renderDiffList(); // 更新每项的删除状态
     showSummary(result, '🗑 删除结果汇总');
@@ -310,9 +383,17 @@ el.btnDeleteExtras.addEventListener('click', async () => {
     setStatus(result.failCount === 0 ? '✅' : '⚠️',
       `删除完成：成功 ${result.successCount}，失败 ${result.failCount}`);
   } catch (err) {
-    setStatus('❌', `删除失败：${err.message}`);
+    if (!isUiTaskActive(token)) return;
+    if (err && err.message && err.message.indexOf('任务已取消') >= 0) {
+      setStatus('⏹', '删除已取消（你切换了关系），已删除的文件在回收站中');
+    } else {
+      setStatus('❌', `删除失败：${err.message}`);
+    }
   } finally {
-    setBusy(false);
+    if (isUiTaskActive(token)) {
+      state.activeTask = null;
+      setBusy(false);
+    }
   }
 });
 
@@ -321,6 +402,13 @@ el.btnReset.addEventListener('click', resetAll);
 window.api.onReset(resetAll);
 
 function resetAll() {
+  // v1.0.17：重置时也作废当前 UI 任务（正在跑的任务结果不再回写），
+  // 抬高进度栅栏挡住残余进度，并通知主进程取消。
+  state.progressFence = state.lastProgressTaskId;
+  invalidateUiTask();
+  if (window.__busy) {
+    window.api.cancelTask().catch(() => {});
+  }
   state.dir1 = null;
   state.dir2 = null;
   state.diffs = [];
@@ -443,6 +531,20 @@ async function loadProfiles() {
 async function activateProfile(id) {
   const p = state.profiles.find((x) => x.id === id);
   if (!p) return;
+
+  // v1.0.17：切换 tab 前，若正有比对/拷贝/删除任务在跑，先取消 + 作废 UI 任务，
+  // 避免"上一个 tab 正在处理的任务被带入切换后的 tab"：
+  //   1) invalidateUiTask() → 旧任务余下的进度事件与结果回写全部被丢弃
+  //   2) cancelTask()       → 通知主进程在下一个检查点退出，释放 isBusy
+  //   3) setBusy(false)     → 立即解开渲染层按钮锁，新 tab 可正常操作
+  //   4) 抬高进度栅栏       → 挡住旧任务残余进度（即使新任务已经发起）
+  state.progressFence = state.lastProgressTaskId;
+  if (window.__busy) {
+    invalidateUiTask();
+    window.api.cancelTask().catch(() => {});
+    setBusy(false);
+  }
+
   state.activeProfileId = id;
   // v1.0.13：profile.dir1/dir2 可能为 null（新建但未选目录的"空槽"），
   // 用 || 把 null/undefined 安全映射成空串再写回输入框，
@@ -451,7 +553,7 @@ async function activateProfile(id) {
   state.dir2 = p.dir2 || null;
   el.dir1.value = p.dir1 || '';
   el.dir2.value = p.dir2 || '';
-  // 清掉旧结果
+  // 清掉旧结果（含上一个 tab 残留的比对/拷贝进度与结果）
   state.diffs = [];
   state.extras = [];
   state.copyResults = null;
@@ -495,6 +597,16 @@ async function deleteProfileById(id) {
   const p = state.profiles.find((x) => x.id === id);
   if (!p) return;
   if (!confirm(`确定要删除关系"${p.name}"吗？\n\n源：${p.dir1}\n目标：${p.dir2}`)) return;
+
+  // v1.0.17：删除的是当前激活关系且正有任务在跑时，取消任务 + 作废 UI 归属，
+  // 避免任务结果回写到一个已经不存在的 tab 上下文里。
+  if (state.activeProfileId === id && window.__busy) {
+    state.progressFence = state.lastProgressTaskId;
+    invalidateUiTask();
+    window.api.cancelTask().catch(() => {});
+    setBusy(false);
+  }
+
   try {
     await window.api.deleteProfile(id);
     if (state.activeProfileId === id) {
@@ -743,6 +855,16 @@ el.btnOpenTarget.addEventListener('click', () => {
 
 // ---------- 进度事件 ----------
 window.api.onProgress((data) => {
+  // v1.0.17 双重防护：
+  //  1) 栅栏：taskId <= progressFence 的事件属于"切换 tab 时作废掉的旧任务"，
+  //     直接丢弃——即便新任务已经发起，旧任务的残余进度也污染不了它。
+  //  2) 归属：state.activeTask 为 null 时（切 tab 后还没有新任务）也不处理。
+  if (typeof data.taskId === 'number') {
+    state.lastProgressTaskId = data.taskId;
+    if (data.taskId <= state.progressFence) return;
+  }
+  if (!state.activeTask) return;
+
   const { stage, phase } = data;
 
   if (stage === 'scan' && phase === 'start') {

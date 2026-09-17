@@ -17,6 +17,36 @@ const os = require('os');
 let mainWindow = null;
 let isBusy = false; // 防止并发执行
 
+// v1.0.17：可取消任务机制。
+// 用户报告"比对/拷贝时切换 tab，正在处理的任务被带入切换后的 tab"。
+// 根因是任务在主进程里一旦启动就跑到底，渲染层切 tab 只能改 UI，
+// 无法阻止旧任务的进度事件与结果回写污染新 tab。
+// 现在给每个长任务挂一个 cancel flag，渲染层切 tab 时调 task:cancel，
+// 任务在下一个检查点抛错退出（isBusy 也随之释放）。
+let currentTaskCancel = null;
+let taskIdSeq = 0; // v1.0.17：每个任务分配一个自增 id，进度事件带上它
+
+/** 开始一个可取消任务，返回 cancel flag（含 id，用于进度事件的归属判定） */
+function beginCancellableTask() {
+  const flag = { cancelled: false, id: ++taskIdSeq };
+  currentTaskCancel = flag;
+  return flag;
+}
+
+/** 任务结束（正常或异常）时清空全局标记 */
+function endCancellableTask() {
+  currentTaskCancel = null;
+}
+
+/** 在任务的关键循环里调用；被取消时抛出带 code 的错误 */
+function checkCancelled(flag) {
+  if (flag && flag.cancelled) {
+    const err = new Error('任务已取消');
+    err.code = 'TASK_CANCELLED';
+    throw err;
+  }
+}
+
 // ---------- 窗口 ----------
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -237,19 +267,24 @@ function isPathIgnored(relPath, isDir, rules) {
   return false;
 }
 
-/** 递归遍历目录，返回相对路径 -> 绝对路径的映射（应用忽略规则） */
-async function walkDir(rootDir, ignoreRules = []) {
+/** 递归遍历目录，返回相对路径 -> 绝对路径的映射（应用忽略规则）
+ *  v1.0.17：新增 cancelFlag，每进入一个目录 + 每处理 200 个条目检查一次，
+ *  支持中途取消（应对"单个超大有几万文件的目录"这种场景） */
+async function walkDir(rootDir, ignoreRules = [], cancelFlag = null) {
   const result = new Map();
   const skipped = [];
 
   async function walk(current, relBase) {
+    checkCancelled(cancelFlag);
     let entries;
     try {
       entries = await fsp.readdir(current, { withFileTypes: true });
     } catch (err) {
       throw new Error(`读取目录失败: ${current} - ${err.message}`);
     }
+    let scanned = 0;
     for (const entry of entries) {
+      if ((++scanned % 200) === 0) checkCancelled(cancelFlag);
       const abs = path.join(current, entry.name);
       const rel = relBase ? path.join(relBase, entry.name) : entry.name;
       const isDir = entry.isDirectory();
@@ -272,10 +307,13 @@ async function walkDir(rootDir, ignoreRules = []) {
   return result;
 }
 
-/** 通过 IPC 发送进度（带 try/catch 防止窗口关闭后报错） */
+/** 通过 IPC 发送进度（带 try/catch 防止窗口关闭后报错）
+ *  v1.0.17：额外带上 taskId，渲染层用它判断"这条进度是否属于当前 tab 的任务"，
+ *  彻底避免旧任务残余的进度事件污染切换后新任务的进度显示。 */
 function sendProgress(stage, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('progress', { stage, ...payload });
+    const taskId = currentTaskCancel ? currentTaskCancel.id : null;
+    mainWindow.webContents.send('progress', { stage, ...payload, taskId });
   }
 }
 
@@ -317,6 +355,17 @@ ipcMain.handle('app:getVersion', () => {
   return app.getVersion();
 });
 
+// v1.0.17 新增：取消当前正在跑的长任务（比对/拷贝/删除）。
+// 渲染层在"切换 tab"时调用，让旧任务尽快退出，
+// 避免它的进度事件和结果回写污染切换后的 tab。
+ipcMain.handle('task:cancel', () => {
+  if (currentTaskCancel) {
+    currentTaskCancel.cancelled = true;
+    return { success: true, cancelled: true };
+  }
+  return { success: true, cancelled: false };
+});
+
 // 比对文件夹
 ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) => {
   if (isBusy) throw new Error('任务进行中，请稍候');
@@ -326,10 +375,12 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
   const ignoreRules = parseIgnoreRules(ignoreRulesText || '');
 
   isBusy = true;
+  const cancelFlag = beginCancellableTask();
   try {
     // 1) 扫描（应用忽略规则）
     sendProgress('scan', { phase: 'start', message: '正在扫描文件夹 1...' });
-    const map1 = await walkDir(dir1, ignoreRules);
+    const map1 = await walkDir(dir1, ignoreRules, cancelFlag);
+    checkCancelled(cancelFlag);
     sendProgress('scan', {
       phase: 'progress',
       message: `文件夹 1 扫描完成，共 ${map1.size} 个文件（忽略 ${map1.skipped.length} 项）`,
@@ -337,7 +388,8 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
     });
 
     sendProgress('scan', { phase: 'progress', message: '正在扫描文件夹 2...' });
-    const map2 = await walkDir(dir2, ignoreRules);
+    const map2 = await walkDir(dir2, ignoreRules, cancelFlag);
+    checkCancelled(cancelFlag);
     sendProgress('scan', {
       phase: 'progress',
       message: `文件夹 2 扫描完成，共 ${map2.size} 个文件（忽略 ${map2.skipped.length} 项）`,
@@ -350,6 +402,7 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
     let processed = 0;
 
     for (const [rel, abs1] of map1.entries()) {
+      checkCancelled(cancelFlag);
       processed++;
       const abs2 = path.join(dir2, rel);
       let isDiff = false;
@@ -395,11 +448,13 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
     // 3) 检测多余文件：目标中有但源中没有的
     const extras = [];
     for (const [rel, abs2] of map2.entries()) {
+      checkCancelled(cancelFlag);
       if (!map1.has(rel)) {
         extras.push({ relPath: rel, absTarget: abs2 });
       }
     }
 
+    checkCancelled(cancelFlag);
     sendProgress('compare', {
       phase: 'done',
       message: `比对完成：${diffs.length} 个差异文件（源→目标），${extras.length} 个多余文件（仅目标存在）`,
@@ -424,6 +479,7 @@ ipcMain.handle('diff:compare', async (_event, { dir1, dir2, ignoreRulesText }) =
     };
   } finally {
     isBusy = false;
+    endCancellableTask();
   }
 });
 
@@ -435,6 +491,7 @@ ipcMain.handle('diff:copy', async (_event, { dir2, diffs }) => {
   }
 
   isBusy = true;
+  const cancelFlag = beginCancellableTask();
   try {
     const results = [];
     let successCount = 0;
@@ -442,6 +499,7 @@ ipcMain.handle('diff:copy', async (_event, { dir2, diffs }) => {
     const total = diffs.length;
 
     for (let i = 0; i < diffs.length; i++) {
+      checkCancelled(cancelFlag);
       const diff = diffs[i];
       const { absSource, absTarget, relPath } = diff;
       const targetDir = path.dirname(absTarget);
@@ -471,6 +529,7 @@ ipcMain.handle('diff:copy', async (_event, { dir2, diffs }) => {
       });
     }
 
+    checkCancelled(cancelFlag);
     sendProgress('copy', {
       phase: 'done',
       message: `拷贝完成：成功 ${successCount}，失败 ${failCount}`,
@@ -481,6 +540,7 @@ ipcMain.handle('diff:copy', async (_event, { dir2, diffs }) => {
     return { successCount, failCount, results };
   } finally {
     isBusy = false;
+    endCancellableTask();
   }
 });
 
@@ -493,6 +553,7 @@ ipcMain.handle('diff:deleteExtras', async (_event, { extras }) => {
 
   const { shell } = require('electron');
   isBusy = true;
+  const cancelFlag = beginCancellableTask();
   try {
     const results = [];
     let successCount = 0;
@@ -500,6 +561,7 @@ ipcMain.handle('diff:deleteExtras', async (_event, { extras }) => {
     const total = extras.length;
 
     for (let i = 0; i < extras.length; i++) {
+      checkCancelled(cancelFlag);
       const { absTarget, relPath } = extras[i];
       let status = 'success';
       let errorMsg = null;
@@ -526,6 +588,7 @@ ipcMain.handle('diff:deleteExtras', async (_event, { extras }) => {
       });
     }
 
+    checkCancelled(cancelFlag);
     sendProgress('delete', {
       phase: 'done',
       message: `删除完成：成功 ${successCount}，失败 ${failCount}`,
@@ -536,6 +599,7 @@ ipcMain.handle('diff:deleteExtras', async (_event, { extras }) => {
     return { successCount, failCount, results };
   } finally {
     isBusy = false;
+    endCancellableTask();
   }
 });
 

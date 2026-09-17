@@ -6,6 +6,9 @@ contextBridge.exposeInMainWorld('api', {
   // 获取应用版本号（v1.0.16：动态从 package.json 读，不再硬编码到 HTML）
   getAppVersion: () => ipcRenderer.invoke('app:getVersion'),
 
+  // 取消当前正在跑的长任务（v1.0.17：切换 tab 时调用，避免任务被带入新 tab）
+  cancelTask: () => ipcRenderer.invoke('task:cancel'),
+
   // 选择目录（v1.0.14 起接受 defaultPath，渲染层用来指定起点目录）
   selectFolder: (defaultPath) => ipcRenderer.invoke('dialog:selectFolder', defaultPath),
 
