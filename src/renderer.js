@@ -222,7 +222,7 @@ el.btnPick2.addEventListener('click', async () => {
 });
 
 // ---------- 互换源/目标文件夹 ----------
-el.btnSwap.addEventListener('click', () => {
+el.btnSwap.addEventListener('click', async () => {
   if (window.__busy) return;
   if (!state.dir1 && !state.dir2) {
     setStatus('ℹ️', '尚未选择文件夹，无法互换');
@@ -253,7 +253,48 @@ el.btnSwap.addEventListener('click', () => {
   }
   syncProfileBindingAfterFolderChange();
   updateButtons();
+  // v1.0.18：互换后的新方向要持久化到当前激活的关系，
+  // 否则重启后又回到互换前的方向（用户报告的问题）。
+  await persistSwappedDirection();
 });
+
+/** v1.0.18：互换源/目标后，把新方向写回当前激活的关系（自动保存）
+ *
+ * 用户报告："调换源文件和目标文件关系，关系并没有保存下来"。
+ *
+ * 根因：v1.0.12 起 syncProfileBindingAfterFolderChange 采用保守策略
+ * （找不到完美匹配就保持原激活态、不改 profile 数据），
+ * 而 v1.0.15 的 💾 是手动保存 —— 于是互换后 profile 里存的仍是旧方向，
+ * 重启应用又回到互换前的样子。
+ *
+ * 规则：
+ *  1) 两边没选齐 / 互换后两边相同 → 没有有效的"方向"可存，不处理
+ *  2) 没有激活关系 → 不处理（用户可以点 + 新建）
+ *  3) 新方向正好等于另一个已有关系（反向关系已存在）→
+ *     syncProfileBindingAfterFolderChange 已经切过去了，这里直接返回，
+ *     不覆盖那个关系的数据
+ *  4) 其余情况 → 把新方向写回当前激活关系（自动持久化）
+ */
+async function persistSwappedDirection() {
+  if (!state.dir1 || !state.dir2 || state.dir1 === state.dir2) return;
+  const id = state.activeProfileId;
+  if (!id) return;
+  const p = state.profiles.find((x) => x.id === id);
+  if (!p) return;
+  if (p.dir1 === state.dir1 && p.dir2 === state.dir2) return; // 已一致，无需写
+  try {
+    // name 传 null → 主进程保持原名
+    await window.api.updateProfile(p.id, null, state.dir1, state.dir2);
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.__profileFilePath = data.filePath || '';
+    renderProfileTabs();
+    updateButtons();
+    setStatus('💾', `已互换并保存到关系「${p.name}」`);
+  } catch (err) {
+    setStatus('❌', `互换后保存关系失败：${err.message}`);
+  }
+}
 
 // ---------- 比对 ----------
 el.btnCompare.addEventListener('click', async () => {
@@ -482,8 +523,11 @@ function baseName(p) {
  *  - 路径不匹配 → 保持当前 activeProfileId 不变（不强制解绑）
  *
  * 说明：之前"不匹配就解绑"的逻辑会让 swap 后 tab 全部失去激活，
- * 让用户误以为 profile 数据被改了。现在改为"找不到完美匹配就保持原状"，
- * 用户再点 + 保存时如果想新建一个反向关系，再保存即可。
+ * 让用户误以为 profile 数据被改了。现在改为"找不到完美匹配就保持原状"。
+ *
+ * v1.0.18 补充：这里只负责"激活哪个 tab"（绑定），不负责"把数据写回"。
+ * 互换源/目标后的数据持久化由 persistSwappedDirection() 单独处理
+ * （否则互换后 profile 里存的仍是旧方向，重启又变回去）。
  */
 function syncProfileBindingAfterFolderChange() {
   if (!state.dir1 || !state.dir2) return; // 一边还没选，不处理
