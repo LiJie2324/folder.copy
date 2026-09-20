@@ -196,9 +196,10 @@ el.btnPick1.addEventListener('click', async () => {
     updateDiffStats();
     resetProgress();
     setStatus('📁', `已选择源文件夹：${path}`);
-    // 选了跟当前关系不同的路径 → 解绑关系（让下拉显示"暂未选择"）
-    syncProfileBindingAfterFolderChange();
-    updateButtons();
+    // v1.0.19：不再自动切换 tab（改动属于当前 tab）。刷新 UI 后，
+    // 只有"空槽"关系会被自动填上目录；已有内容的关系等用户按 💾。
+    refreshProfileUiAfterFolderChange();
+    persistDirsToActiveProfile(false);
   }
 });
 
@@ -216,8 +217,9 @@ el.btnPick2.addEventListener('click', async () => {
     updateDiffStats();
     resetProgress();
     setStatus('📁', `已选择目标文件夹：${path}`);
-    syncProfileBindingAfterFolderChange();
-    updateButtons();
+    // v1.0.19：同上，改动留在当前 tab；空槽会被自动填上目录。
+    refreshProfileUiAfterFolderChange();
+    persistDirsToActiveProfile(false);
   }
 });
 
@@ -251,37 +253,43 @@ el.btnSwap.addEventListener('click', async () => {
   } else {
     setStatus('🔄', '已互换（请补选缺失的文件夹）');
   }
-  syncProfileBindingAfterFolderChange();
-  updateButtons();
+  refreshProfileUiAfterFolderChange();
   // v1.0.18：互换后的新方向要持久化到当前激活的关系，
-  // 否则重启后又回到互换前的方向（用户报告的问题）。
-  await persistSwappedDirection();
+  // 否则重启后又回到互换前的方向。
+  // v1.0.19：force=true —— 互换是明确的方向语义动作，非空槽也直接写回。
+  await persistDirsToActiveProfile(true);
 });
 
-/** v1.0.18：互换源/目标后，把新方向写回当前激活的关系（自动保存）
+/** 把当前 state.dir1/dir2 写回当前激活的关系（落盘）。
  *
- * 用户报告："调换源文件和目标文件关系，关系并没有保存下来"。
+ * v1.0.18 引入（原名 persistSwappedDirection，只服务互换），
+ * v1.0.19 泛化并把"是否强制"变成参数。
  *
- * 根因：v1.0.12 起 syncProfileBindingAfterFolderChange 采用保守策略
- * （找不到完美匹配就保持原激活态、不改 profile 数据），
- * 而 v1.0.15 的 💾 是手动保存 —— 于是互换后 profile 里存的仍是旧方向，
- * 重启应用又回到互换前的样子。
+ * @param {boolean} force
+ *   true  —— 强制写回。用于"互换源/目标"这类明确的方向语义动作
+ *            （用户报告过"调换源和目标后关系没保存下来"）。
+ *   false —— 只在当前关系是**空槽**（dir1/dir2 都为 null）时写回。
+ *            用于手选目录：新建的空槽 tab 选完两个目录就自动填上，
+ *            而已有内容的关系**不自动改写** —— 避免用户"随手点点看"
+ *            就把关系改坏了（v1.0.12 曾被抱怨"把第一个 tab 给修改了"）。
  *
- * 规则：
- *  1) 两边没选齐 / 互换后两边相同 → 没有有效的"方向"可存，不处理
- *  2) 没有激活关系 → 不处理（用户可以点 + 新建）
- *  3) 新方向正好等于另一个已有关系（反向关系已存在）→
- *     syncProfileBindingAfterFolderChange 已经切过去了，这里直接返回，
- *     不覆盖那个关系的数据
- *  4) 其余情况 → 把新方向写回当前激活关系（自动持久化）
+ * 跳过规则（无论 force 与否）：
+ *  1) 两边没选齐 / 两边相同 / 没有激活关系 / 关系不存在 → 跳过
+ *  2) 已经与关系里存的值一致 → 跳过（无需写）
+ *  3) force=false 且当前关系不是空槽 → 跳过（等用户按 💾 手动保存）
+ *
+ * 注意：本函数会 renderProfileTabs + updateButtons，
+ * 因此调用方不需要再单独刷新（但幂等，重复调无害）。
  */
-async function persistSwappedDirection() {
+async function persistDirsToActiveProfile(force) {
   if (!state.dir1 || !state.dir2 || state.dir1 === state.dir2) return;
   const id = state.activeProfileId;
   if (!id) return;
   const p = state.profiles.find((x) => x.id === id);
   if (!p) return;
   if (p.dir1 === state.dir1 && p.dir2 === state.dir2) return; // 已一致，无需写
+  const isBlankSlot = !p.dir1 && !p.dir2;
+  if (!force && !isBlankSlot) return; // 非空槽的手选改动 → 等 💾
   try {
     // name 传 null → 主进程保持原名
     await window.api.updateProfile(p.id, null, state.dir1, state.dir2);
@@ -290,9 +298,11 @@ async function persistSwappedDirection() {
     state.__profileFilePath = data.filePath || '';
     renderProfileTabs();
     updateButtons();
-    setStatus('💾', `已互换并保存到关系「${p.name}」`);
+    setStatus('💾', isBlankSlot
+      ? `已把目录写入关系「${p.name}」`
+      : `已保存到关系「${p.name}」`);
   } catch (err) {
-    setStatus('❌', `互换后保存关系失败：${err.message}`);
+    setStatus('❌', `保存关系失败：${err.message}`);
   }
 }
 
@@ -516,29 +526,30 @@ function baseName(p) {
   return p.split(/[\\/]/).pop() || p;
 }
 
-/** 用户手动选了文件夹（pick1/pick2/互换）后同步关系绑定：
+/** 用户手动选了文件夹（pick1/pick2/互换）后刷新关系 UI。
  *
- * 行为规则（按用户意图）：
- *  - 当前路径正好匹配某个 profile → 自动切到该 profile（高亮那个 tab）
- *  - 路径不匹配 → 保持当前 activeProfileId 不变（不强制解绑）
+ * v1.0.19 重要变更：**彻底移除"完美匹配 → 自动切换 tab"**。
  *
- * 说明：之前"不匹配就解绑"的逻辑会让 swap 后 tab 全部失去激活，
- * 让用户误以为 profile 数据被改了。现在改为"找不到完美匹配就保持原状"。
+ * 旧行为（v1.0.12 ~ v1.0.18）：选完两个目录后，如果这一对路径正好等于
+ * 某个已有关系，就把 activeProfileId 抢到那个关系上（高亮它的 tab）。
  *
- * v1.0.18 补充：这里只负责"激活哪个 tab"（绑定），不负责"把数据写回"。
- * 互换源/目标后的数据持久化由 persistSwappedDirection() 单独处理
- * （否则互换后 profile 里存的仍是旧方向，重启又变回去）。
+ * 为什么必须删掉 —— 用户连续报告的两个 bug 都是它引起的：
+ *   在新建的"空槽" tab 上选源/目标，只要这对目录恰好等于 tab1 的关系，
+ *   激活态就被抢到 tab1。用户看到的是"我在新 tab 设的目录跑到 tab1 去了，
+ *   新 tab 变空了"。
+ *
+ * 根因是**语义错位**：tab UI 下"切换关系"是用户点 tab 的显式动作，
+ * 不该由"目录恰好相等"这种隐式巧合触发。用户的心理模型是
+ * 「我在哪个 tab 操作，改动就属于哪个 tab」——这条已被验证过三次
+ * （v1.0.12 的"把第一个 tab 给修改了"、v1.0.13 的空槽串台、本次两个 bug）。
+ *
+ * 现在这里只做一件事：刷新 tab 列表和按钮状态。激活态只由
+ * 点击 tab（activateProfile）和新建（profileNameOk）改变。
+ *
+ * 数据落盘由调用方另外调 persistDirsToActiveProfile()，且刻意不在这里调，
+ * 避免 swap 场景下 refresh + force 写回两次并发写 profiles.json。
  */
-function syncProfileBindingAfterFolderChange() {
-  if (!state.dir1 || !state.dir2) return; // 一边还没选，不处理
-  const match = state.profiles.find(
-    (p) => p.dir1 === state.dir1 && p.dir2 === state.dir2
-  );
-  if (match) {
-    // 完美匹配 → 切到那个 profile
-    state.activeProfileId = match.id;
-  }
-  // 不匹配：保持当前 activeProfileId 不变（不强制解绑）
+function refreshProfileUiAfterFolderChange() {
   renderProfileTabs();
   updateButtons();
 }
