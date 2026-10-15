@@ -39,6 +39,8 @@ const el = {
   dir2: $('dir2'),
   btnPick1: $('btn-pick1'),
   btnPick2: $('btn-pick2'),
+  btnOpen1: $('btn-open1'),  // v1.0.20：在资源管理器中打开源文件夹
+  btnOpen2: $('btn-open2'),  // v1.0.20：在资源管理器中打开目标文件夹
   btnSwap: $('btn-swap'),
   btnCompare: $('btn-compare'),
   btnCopy: $('btn-copy'),
@@ -119,6 +121,17 @@ function updateButtons() {
   // "+" 按钮：始终可点，点的时候检查状态给反馈（避免"按钮灰着没反应"的错觉）
   // 只要文件 IO 没冲突就不禁
   el.btnProfileAdd.disabled = window.__busy === true;
+  // 📂 打开文件夹（v1.0.20）：按"是否已选目录"决定可用性。
+  //    刻意不受 __busy 影响 —— 打开资源管理器是只读操作，
+  //    拷贝/比对跑到一半时用户往往正想去目标目录里看看，锁掉反而是坏体验。
+  el.btnOpen1.disabled = !state.dir1;
+  el.btnOpen2.disabled = !state.dir2;
+  el.btnOpen1.title = state.dir1
+    ? `在资源管理器中打开源文件夹：${state.dir1}`
+    : '请先选择源文件夹';
+  el.btnOpen2.title = state.dir2
+    ? `在资源管理器中打开目标文件夹：${state.dir2}`
+    : '请先选择目标文件夹';
   // 💾 按钮（v1.0.15）：当前激活的关系存在 AND state.dir1/dir2 都已选 AND
   //   与当前关系的 dir1/dir2 不一致 → 视为"有未保存的修改"，可点。
   //   这样用户在 tab2 上改完 dir1/dir2，💾 按钮亮起，点一下就写回 P2。
@@ -222,6 +235,30 @@ el.btnPick2.addEventListener('click', async () => {
     persistDirsToActiveProfile(false);
   }
 });
+
+// ---------- 在资源管理器/访达中打开目录 ----------
+// v1.0.20：源/目标输入框右侧各加一个 📂 按钮。
+// 主进程返回 { ok, error }，失败时把原因显示到状态栏 ——
+// 用户最常见的失败是"目录已经被删除或改名"，静默失败会让人以为是按钮坏了。
+async function openFolderInShell(folderPath, label) {
+  if (!folderPath) {
+    setStatus('⚠️', `尚未选择${label}`);
+    return;
+  }
+  try {
+    const res = await window.api.openFolder(folderPath);
+    if (res && res.ok === false) {
+      setStatus('⚠️', `打开${label}失败：${res.error}`);
+      return;
+    }
+    setStatus('📂', `已在文件管理器中打开${label}`);
+  } catch (err) {
+    setStatus('❌', `打开${label}失败：${err.message}`);
+  }
+}
+
+el.btnOpen1.addEventListener('click', () => openFolderInShell(state.dir1, '源文件夹'));
+el.btnOpen2.addEventListener('click', () => openFolderInShell(state.dir2, '目标文件夹'));
 
 // ---------- 互换源/目标文件夹 ----------
 el.btnSwap.addEventListener('click', async () => {
@@ -901,11 +938,9 @@ function showSummary(result, title) {
   el.summaryCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-// ---------- 打开目标文件夹 ----------
+// ---------- 打开目标文件夹（汇总卡片里的按钮，复用上面的统一实现） ----------
 el.btnOpenTarget.addEventListener('click', () => {
-  if (state.dir2) {
-    window.api.openFolder(state.dir2);
-  }
+  openFolderInShell(state.dir2, '目标文件夹');
 });
 
 // ---------- 进度事件 ----------

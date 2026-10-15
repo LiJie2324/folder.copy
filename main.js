@@ -604,10 +604,27 @@ ipcMain.handle('diff:deleteExtras', async (_event, { extras }) => {
 });
 
 // 打开文件夹（用于"在文件管理器中显示"）
+// v1.0.20：返回结构化结果 { ok, error }，并在打开前先做存在性检查——
+//   Electron 的 shell.openPath 在路径不存在时返回的错误串在各平台上
+//   文案不一（且 macOS 上可能直接交给 Finder 而无提示），
+//   这里统一成中文提示，让渲染层能明确告诉用户"文件夹不存在"。
 ipcMain.handle('shell:openFolder', async (_event, folderPath) => {
-  if (!folderPath) return false;
+  if (!folderPath || !String(folderPath).trim()) {
+    return { ok: false, error: '尚未选择文件夹' };
+  }
+  let stat = null;
+  try {
+    stat = await fsp.stat(folderPath);
+  } catch (err) {
+    return { ok: false, error: `文件夹不存在或无法访问：${folderPath}` };
+  }
+  if (!stat.isDirectory()) {
+    return { ok: false, error: `路径不是文件夹：${folderPath}` };
+  }
   const { shell } = require('electron');
-  return shell.openPath(folderPath);
+  const errMsg = await shell.openPath(folderPath);
+  if (errMsg) return { ok: false, error: errMsg };
+  return { ok: true };
 });
 
 // ---------- 忽略规则相关 IPC ----------

@@ -482,6 +482,19 @@ html, body {
   color: var(--text);
 }
 
+/* ---------- 在资源管理器中打开（源/目标输入框右侧） ---------- */
+/* 图标型小按钮：与「选择」按钮同高，窄一些，不抢视觉焦点 */
+.btn-open-folder {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1;
+}
+.btn-open-folder > span {
+  display: block;
+  line-height: 1;
+}
+
 /* ---------- Status ---------- */
 .status-card {
   padding: 16px 20px;
