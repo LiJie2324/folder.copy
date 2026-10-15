@@ -1,8 +1,10 @@
 ## 下载
 
-- `Folder.Diff.*.portable.exe` (Windows) — **便携版单文件**，双击即可运行，无需安装
-- `Folder.Diff_*_universal.dmg` (macOS) — 磁盘镜像（universal：同时支持 Intel 与 Apple Silicon）
-- `Folder Diff_*_universal.app.zip` (macOS) — 解压即用的 .app 压缩包
+- `Folder.Diff.<版本>.portable.exe` (Windows，约 6 MB) — **便携版单文件**，双击即可运行，无需安装
+- `Folder.Diff_<版本>_universal.dmg` (macOS，约 5 MB) — 磁盘镜像（universal：同时支持 Intel 与 Apple Silicon）
+- `Folder Diff_<版本>_universal.app.zip` (macOS，约 5 MB) — 解压即用的 .app 压缩包
+
+> 体积对比：Electron 版安装包约 128 MB，Tauri 2 版缩到 5–6 MB（瘦身约 95%），因为不再内嵌 Chromium 与 Node.js。
 
 ## Windows：双击 exe 直接运行
 
