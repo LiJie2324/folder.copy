@@ -2,8 +2,13 @@
 <html lang="zh-CN" data-page-node-id="wNaDjeQkmqHEe6YZECXH0N">
 <head data-page-node-id="HjSVDv8A8Mnzd31uBc9CU6">
   <meta charset="UTF-8" data-page-node-id="KYSRNkZjq6H98qtDLXOd6D" />
-  <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" data-page-node-id="WB00jWz7d5brqTCBm2GkBO" />
+  <!--
+    注意：不设 CSP meta。
+    1) Tauri 2 的 IPC 在不同平台走不同通道（macOS postMessage / Windows http://ipc.localhost），
+       严格的 meta CSP 会拦掉 Windows 端的 connect-src，且 meta 无法像 tauri.conf 的
+       csp 字段那样自动加 nonce；
+    2) 应用只加载本地资源，无远程内容，风险可控。
+  -->
   <title>Folder Diff - 文件夹差异比对</title>
   <link rel="stylesheet" href="styles.css" data-page-node-id="CjF6AiMzU1GiLMqK7oNaX3" />
 </head>
@@ -231,6 +236,8 @@
     </footer>
   </div>
 
+  <!-- Tauri 2 IPC 门面：必须在 renderer.js 之前加载（提供 window.api） -->
+  <script src="js/api.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 # Folder Diff · 文件夹差异比对与同步工具
 
-一个基于 **Electron** 的跨平台桌面应用（Windows / macOS），用于比对两个文件夹的差异，并把源文件夹中独有的或内容不同的文件拷贝到目标文件夹，保持原目录结构不变；同时支持删除目标文件夹中源不存在的多余文件，实现镜像同步。
+一个基于 **Tauri 2.0（Rust + 系统 WebView）** 的跨平台桌面应用（Windows / macOS），用于比对两个文件夹的差异，并把源文件夹中独有的或内容不同的文件拷贝到目标文件夹，保持原目录结构不变；同时支持删除目标文件夹中源不存在的多余文件，实现镜像同步。安装包体积约 2–6MB（v1.x Electron 版约 100–130MB）。
 
 ## ✨ 功能特性
 
-- 🔍 **智能比对**：基于文件名 + 相对路径 + SHA-256 内容哈希三重比对
+- 🔍 **智能比对**：基于文件名 + 相对路径 + SHA-256 内容哈希三重比对（Rust 实现流式哈希）
 - 🚫 **忽略规则**：类 `.gitignore` 语法，可自定义忽略文件/文件夹，不参与比对也不拷贝
 - 📁 **目录结构保持**：自动在目标文件夹创建对应的子目录
 - 📊 **实时进度**：扫描、比对、拷贝、删除全流程可视化
@@ -13,49 +13,44 @@
 - 🗑 **镜像删除**：目标中源不存在的多余文件可一键移入系统回收站（可恢复）
 - 🔄 **源/目标互换**：一键交换源文件夹与目标文件夹，方便反向同步
 - ✅ **结果追踪**：每个文件独立标记拷贝/删除的成功或失败状态
-- 🌍 **跨平台**：同一份代码，打包 Windows (NSIS/Portable) 和 macOS (DMG/ZIP)
+- 🌍 **跨平台**：同一份代码，打包 Windows（便携单文件 exe）和 macOS（universal dmg/zip）
 - 🎨 **现代 UI**：浅色清爽界面，原生中文支持
 
 ## 🚀 快速开始
 
 ### 环境要求
-- Node.js >= 22（Electron 44 要求）
-- npm 或 yarn
+- Node.js >= 20（Tauri CLI）
+- Rust >= 1.77（`rustup` 安装）
+- macOS 需 Xcode Command Line Tools；Windows 需 MSVC Build Tools 与 WebView2（Win11 内置）
 
 ### 安装依赖
 ```bash
 npm install
 ```
 
-> ⚠️ 国内网络环境请先在 `~/.npmrc` 配置 Electron 镜像：
-> ```ini
-> registry=https://registry.npmmirror.com
-> electron_mirror=https://registry.npmmirror.com/-/binary/electron/
-> ```
-
 ### 开发模式运行
 ```bash
-npm start
+npm run dev        # = tauri dev
+```
+
+### 运行单元测试
+```bash
+npm test           # 忽略规则引擎 + profile JSON 兼容性测试
 ```
 
 ### 打包发布
 
-**macOS**（生成 .dmg 和 .zip，自动适配 x64 / arm64）：
+**macOS**（.app + .dmg）：
 ```bash
 npm run build:mac
 ```
 
-**Windows**（生成 NSIS 安装包 + 便携版）：
+**Windows**（`--no-bundle` 产出单文件便携 exe，双击即用）：
 ```bash
 npm run build:win
 ```
 
-**同时打包两个平台**（需在 macOS 上才能完整交叉编译 Win）：
-```bash
-npm run build:all
-```
-
-打包产物输出到 `dist/` 目录。
+产物位置：`src-tauri/target/release/bundle/`（安装包）与 `src-tauri/target/release/`（裸 exe）。
 
 ## 🤖 自动化构建（GitHub Actions）
 
@@ -82,16 +77,16 @@ git push origin v1.0.1
 ```
 
 推送 tag 后 GitHub Actions 会自动：
-1. **并行**在 `macos-latest` runner 上构建 macOS（dmg + zip，x64 + arm64）
-2. **并行**在 `windows-latest` runner 上构建 Windows（NSIS + portable，x64）
+1. **并行**在 `macos-latest` runner 上构建 macOS universal（.app + dmg + zip）
+2. **并行**在 `windows-latest` runner 上构建 Windows 便携单文件 exe（`--no-bundle`）
 3. **汇总**到 Release 页面，自动生成 release notes
 
 ### 产物清单
 
 | 平台 | 格式 | 架构 |
 |------|------|------|
-| macOS | `.dmg` + `.zip` | x64 + arm64 |
-| Windows | `.exe`（NSIS 安装包）+ `.exe`（便携版） | x64 |
+| macOS | `.dmg` + `.app.zip` | universal（x64 + arm64 合一） |
+| Windows | `.portable.exe`（单文件便携版） | x64 |
 
 ### 自定义触发
 
@@ -103,10 +98,10 @@ git push origin v1.0.1
 
 ### 注意事项
 
-- 当前未配置 Apple 开发者证书 / Windows EV 代码签名证书，构建产物为**未签名**版本
+- 当前未配置 Apple 开发者证书 / Windows 代码签名证书，构建产物为**未签名**版本
 - macOS 首次打开可能需要「系统设置 → 隐私与安全性 → 仍要打开」确认
-- Windows NSIS 安装包为用户级安装（`perMachine: false`），无需管理员权限
-- 如需启用签名，在 workflow 中添加对应 secrets 即可（如 `APPLE_CERTIFICATE_P12`、`CSC_KEY_PASSWORD` 等）
+- Windows 便携 exe 依赖系统 WebView2 运行时（Win11 内置；Win10 缺失时 Tauri 会引导安装）
+- 如需启用签名，在 workflow 中添加对应 secrets 即可（如 `APPLE_CERTIFICATE_P12` 等）
 
 ## 📖 使用说明
 
@@ -204,26 +199,36 @@ node_modules/
 
 ```
 folder-diff/
-├── package.json          # 项目配置 + electron-builder 打包脚本
-├── main.js               # Electron 主进程（文件IO、IPC、忽略规则引擎）
-├── preload.js            # 渲染层与主进程的安全桥接
-├── src/
-│   ├── index.html        # 主界面（含忽略规则面板）
-│   ├── renderer.js       # 渲染层逻辑
-│   └── styles.css        # 样式
-├── build/                # 构建资源（图标准备）
-│   └── icon.png          # 应用图标（建议 512x512）
+├── package.json              # Tauri CLI 脚本入口
+├── src/                      # 前端（原生 HTML/CSS/JS，无框架）
+│   ├── index.html            # 主界面（含忽略规则面板）
+│   ├── renderer.js           # 渲染层逻辑
+│   ├── styles.css            # 样式
+│   └── js/api.js             # IPC 门面（window.api，替代 Electron preload）
+├── src-tauri/                # Rust 后端
+│   ├── tauri.conf.json       # Tauri 配置（窗口 / 打包 / 图标）
+│   ├── capabilities/         # 权限声明
+│   ├── icons/                # 应用图标（tools/make-icons.py 生成）
+│   └── src/
+│       ├── lib.rs            # 入口：窗口、菜单、单实例锁、生命周期
+│       ├── commands.rs       # 18 个 IPC 命令（对应 Electron ipcMain.handle）
+│       ├── diff.rs           # 目录遍历 / 比对 / 拷贝 / 回收站删除
+│       ├── hash.rs           # 流式 SHA-256（每个读取块支持取消）
+│       ├── ignore.rs         # .gitignore 风格规则引擎（含单元测试）
+│       ├── store.rs          # 数据目录解析 + profiles/ignore 持久化 + v1.x 数据迁移
+│       └── tasks.rs          # 可取消任务机制（切 tab 取消长任务）
+├── tools/make-icons.py       # 图标生成脚本
 └── README.md
 ```
 
 ## 🛠 技术栈
 
-- **Electron 44** - 跨平台桌面运行时
-- **electron-builder 26** - 应用打包（dmg/nsis/zip/portable）
-- **Node.js crypto** - SHA-256 流式哈希
-- **Node.js fs.promises** - 异步文件操作
-- **自研 glob 引擎** - `.gitignore` 风格的规则匹配，零运行时依赖
-- 零外部前端框架，原生 HTML/CSS/JS，轻量高效
+- **Tauri 2.0** - Rust 后端 + 系统 WebView（macOS WKWebView / Windows WebView2）
+- **tauri-plugin-dialog / single-instance** - 原生对话框与单实例锁
+- **sha2** - SHA-256 流式哈希
+- **trash** - 移入系统回收站（跨平台）
+- **regex** - `.gitignore` 风格规则匹配
+- 零前端框架，原生 HTML/CSS/JS，与 v1.x 渲染层完全一致
 
 ## 📝 License
 

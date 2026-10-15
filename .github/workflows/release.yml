@@ -1,8 +1,8 @@
-name: Release Build
+name: Release Build (Tauri)
 
 # 触发条件：
-#   - 推送形如 v* 的 tag（如 v1.0.0）时自动构建并发布 GitHub Release
-#   - 在 Actions 页面手动触发时也会构建并发布（默认 tag 用 v1.0.0；如需自定义可改 push tag 路径）
+#   - 推送形如 v* 的 tag（如 v2.0.0）时自动构建并发布 GitHub Release
+#   - 在 Actions 页面手动触发时也会构建并发布（tag 名动态取自 tauri.conf.json 的 version）
 on:
   push:
     tags:
@@ -13,9 +13,9 @@ permissions:
   contents: write  # 用于创建/上传 Release 资产
 
 jobs:
-  # ---------- macOS 构建（dmg + zip，x64 + arm64）----------
+  # ---------- macOS 构建（.app + dmg，universal binary：x64 + arm64 合一）----------
   build-mac:
-    name: Build macOS
+    name: Build macOS (universal)
     runs-on: macos-latest
     steps:
       - name: Checkout code
@@ -26,34 +26,53 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies
+      # Tauri 需要 Rust；universal 产物需要两个架构的 target
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: mac-universal-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: mac-universal-cargo-
+
+      - name: Install frontend dependencies
         run: npm install
 
-      - name: Build (dmg + zip, x64 + arm64)
-        run: npx electron-builder --mac --x64 --arm64 --publish never
+      - name: Build (universal .app + dmg)
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
         env:
           # 未配置 Apple 开发者证书，跳过签名与公证
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # 避免 macOS runner 自动尝试钥匙串访问
-          ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'true'
 
-      - name: List dist output
-        run: ls -la dist
+      # 额外产出一个 zip（.app 压缩包），对应旧版 electron-builder 的 zip 产物
+      - name: Zip .app bundle
+        run: |
+          VER="$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")"
+          APP_DIR="src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          cd "$APP_DIR"
+          zip -r -y -q "Folder Diff_${VER}_universal.app.zip" "Folder Diff.app"
+          ls -la
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
           name: macos-dist
           path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.blockmap
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.zip
           if-no-files-found: error
           retention-days: 14
 
-  # ---------- Windows 构建（nsis + portable，x64）----------
+  # ---------- Windows 构建（--no-bundle：真正的单文件便携 exe，双击即用）----------
   build-win:
-    name: Build Windows
+    name: Build Windows (portable exe)
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -64,32 +83,45 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: win-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: win-cargo-
+
+      - name: Install frontend dependencies
         run: npm install
 
-      - name: Build (nsis + portable, x64)
-        run: npx electron-builder --win --x64 --publish never
-        env:
-          # 禁用 Windows 代码签名（未配置 EV 证书）
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # --no-bundle：跳过 NSIS/WiX 打包，直接产出裸 exe（无 SFX、无安装步骤）
+      - name: Build portable exe
+        run: npx tauri build --no-bundle
 
-      - name: List dist output
-        shell: bash
-        run: ls -la dist
+      # 裸 exe 名为 "Folder Diff.exe"（取自 productName）；改名带上版本号
+      - name: Rename artifact with version
+        shell: pwsh
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $src = "src-tauri/target/release/Folder Diff.exe"
+          $dst = "src-tauri/target/release/Folder.Diff.$ver.portable.exe"
+          Copy-Item $src $dst
+          Get-Item $dst | Select-Object Name, Length
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-dist
-          path: |
-            dist/*.exe
-            dist/*.blockmap
+          path: src-tauri/target/release/Folder.Diff.*.portable.exe
           if-no-files-found: error
           retention-days: 14
 
   # ---------- 整合产物并发布到 GitHub Release ----------
-  #   - tag 推送触发：自动创建 Release
-  #   - 手动触发：同样创建 Release（默认 v1.0.0；tag 不存在会自动建）
   release:
     name: Publish GitHub Release
     needs: [build-mac, build-win]
@@ -105,11 +137,10 @@ jobs:
         id: tag
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            # 手动触发：从 package.json 读取版本号，自动拼出 vX.Y.Z
-            VER="$(node -p "require('./package.json').version")"
+            # 手动触发：从 tauri.conf.json 读取版本号（Tauri 版以它为唯一版本源）
+            VER="$(node -p "JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version")"
             echo "name=v${VER}" >> "$GITHUB_OUTPUT"
           else
-            # tag 推送触发：直接用 tag 名
             echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           fi
           echo "Resolved release tag: $(cat "$GITHUB_OUTPUT")"
@@ -135,7 +166,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s globstar nullglob
-          files=(artifacts/**/*.{dmg,zip,exe,blockmap})
+          files=(artifacts/**/*.{dmg,zip,exe})
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::error::No build artifacts found to upload."
             exit 1

@@ -1,66 +1,27 @@
 {
   "name": "folder-diff",
-  "version": "1.0.20",
-  "description": "跨平台文件夹差异比对与同步工具 (Windows / macOS)",
-  "main": "main.js",
+  "version": "2.0.0",
+  "description": "跨平台文件夹差异比对与同步工具 (Windows / macOS)，Tauri 2.0 实现",
+  "private": true,
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --enable-logging",
-    "build:mac": "electron-builder --mac",
-    "build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\build-win.ps1",
-    "build:win:portable": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\build-win.ps1 -Target portable -AllowInsecureTls",
-    "build:all": "electron-builder -mwl",
-    "pack": "electron-builder --dir"
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --bundles app,dmg",
+    "build:win": "tauri build --no-bundle",
+    "build:icons": "python3 tools/make-icons.py",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml --lib"
   },
   "keywords": [
     "folder",
     "diff",
     "sync",
-    "electron",
+    "tauri",
     "desktop"
   ],
-  "author": "WorkBuddy",
+  "author": "LiJie",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^44.2.0",
-    "electron-builder": "^26.15.3"
-  },
-  "build": {
-    "appId": "com.workbuddy.folder-diff",
-    "productName": "Folder Diff",
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "src/**/*",
-      "package.json",
-      ".folderdiffignore.default"
-    ],
-    "mac": {
-      "category": "public.app-category.developer-tools",
-      "target": [
-        {
-          "target": "dmg",
-          "arch": ["x64", "arm64"]
-        },
-        {
-          "target": "zip",
-          "arch": ["x64", "arm64"]
-        }
-      ],
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false
-    },
-    "win": {
-      "target": [
-        {
-          "target": "portable",
-          "arch": ["x64"]
-        }
-      ]
-    }
+    "@tauri-apps/cli": "^2.12.3"
   }
 }
