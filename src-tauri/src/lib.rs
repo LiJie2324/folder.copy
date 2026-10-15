@@ -73,7 +73,9 @@ pub fn run() {
                     api.prevent_exit();
                 }
             }
-            // macOS：点击 Dock 图标重新打开（对应 Electron 的 activate 事件）
+            // macOS：点击 Dock 图标重新打开（对应 Electron 的 activate 事件）。
+            // Reopen 是 macOS-only 变体，必须 cfg 门控，否则 Windows 编译失败
+            #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
