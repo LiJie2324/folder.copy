@@ -11,9 +11,13 @@
 
 use std::sync::Arc;
 
+// WebviewUrl / WebviewWindowBuilder 仅 macOS 的 RunEvent::Reopen 分支用到
+#[cfg(target_os = "macos")]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
-    Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    Emitter, Manager, RunEvent,
 };
 
 mod commands;
@@ -66,33 +70,38 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| match event {
-            // macOS：关闭窗口后保持进程存活（与 Electron window-all-closed 行为一致）
-            RunEvent::ExitRequested { code, api, .. } => {
-                if code.is_none() && cfg!(target_os = "macos") {
-                    api.prevent_exit();
+        .run(|app, event| {
+            // Windows/Linux 上 app 参数不会被用到（Reopen 变体是 macOS-only），
+            // 显式引用一次以消除 unused_variables 警告
+            let _ = &app;
+            match event {
+                // macOS：关闭窗口后保持进程存活（与 Electron window-all-closed 行为一致）
+                RunEvent::ExitRequested { code, api, .. } => {
+                    if code.is_none() && cfg!(target_os = "macos") {
+                        api.prevent_exit();
+                    }
                 }
-            }
-            // macOS：点击 Dock 图标重新打开（对应 Electron 的 activate 事件）。
-            // Reopen 是 macOS-only 变体，必须 cfg 门控，否则 Windows 编译失败
-            #[cfg(target_os = "macos")]
-            RunEvent::Reopen { .. } => {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
-                } else {
-                    let _ = WebviewWindowBuilder::new(
-                        app,
-                        "main",
-                        WebviewUrl::App("index.html".into()),
-                    )
-                    .title("Folder Diff - 文件夹差异比对")
-                    .inner_size(1100.0, 760.0)
-                    .min_inner_size(900.0, 600.0)
-                    .build();
+                // macOS：点击 Dock 图标重新打开（对应 Electron 的 activate 事件）。
+                // Reopen 是 macOS-only 变体，必须 cfg 门控，否则 Windows 编译失败
+                #[cfg(target_os = "macos")]
+                RunEvent::Reopen { .. } => {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    } else {
+                        let _ = WebviewWindowBuilder::new(
+                            app,
+                            "main",
+                            WebviewUrl::App("index.html".into()),
+                        )
+                        .title("Folder Diff - 文件夹差异比对")
+                        .inner_size(1100.0, 760.0)
+                        .min_inner_size(900.0, 600.0)
+                        .build();
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         });
 }
 

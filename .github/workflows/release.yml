@@ -103,15 +103,32 @@ jobs:
       - name: Build portable exe
         run: npx tauri build --no-bundle
 
-      # 裸 exe 名为 "Folder Diff.exe"（取自 productName）；改名带上版本号
+      # --no-bundle 下 Tauri 不做 productName 重命名，产物是 crate 名 folder-diff.exe
+      # （productName "Folder Diff" 只在 bundle 阶段生效），所以这里按实际产物定位
       - name: Rename artifact with version
         shell: pwsh
         run: |
-          $ver = (Get-Content package.json | ConvertFrom-Json).version
-          $src = "src-tauri/target/release/Folder Diff.exe"
-          $dst = "src-tauri/target/release/Folder.Diff.$ver.portable.exe"
-          Copy-Item $src $dst
-          Get-Item $dst | Select-Object Name, Length
+          $ErrorActionPreference = 'Stop'
+          $ver = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $dir = "src-tauri/target/release"
+          $dstName = "Folder.Diff.$ver.portable.exe"
+          $dst = Join-Path $dir $dstName
+
+          # 列出构建产物（排除本次可能已存在的目标副本），优先取 folder-diff.exe
+          $cand = @(Get-ChildItem -Path $dir -Filter '*.exe' -File |
+                    Where-Object { $_.Name -ne $dstName })
+          if ($cand.Count -eq 0) {
+            throw "No built .exe found under $dir"
+          }
+          Write-Host "Candidate exe files:"
+          $cand | ForEach-Object { Write-Host ("  {0}  ({1:N2} MB)" -f $_.Name, ($_.Length/1MB)) }
+
+          $exe = $cand | Where-Object { $_.Name -eq 'folder-diff.exe' } | Select-Object -First 1
+          if (-not $exe) { $exe = $cand | Sort-Object LastWriteTime -Descending | Select-Object -First 1 }
+
+          Write-Host ("Using: {0}" -f $exe.FullName)
+          Copy-Item -LiteralPath $exe.FullName -Destination $dst -Force
+          Get-Item -LiteralPath $dst | Select-Object Name, Length
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
