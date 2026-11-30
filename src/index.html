@@ -38,7 +38,7 @@
           <div class="profile-tabs" id="profile-tabs" role="tablist" data-page-node-id="PROF-TBS-001">
             <span class="profile-empty-hint" id="profile-empty-hint" data-page-node-id="PROF-EMPTY-001">暂无关系</span>
           </div>
-          <button id="btn-profile-add" class="profile-add-btn" type="button" title="新建一个空的关系（之后再去选两个文件夹）" data-page-node-id="PROF-ADD-001">
+          <button id="btn-profile-add" class="profile-add-btn" type="button" title="在末尾新建一个空关系，并立即切换到它（之后为它选择两个文件夹）" data-page-node-id="PROF-ADD-001">
             <span aria-hidden="true">+</span>
           </button>
           <button id="btn-profile-save" class="profile-save-btn" type="button" disabled title="把当前源/目标文件夹保存到当前激活的关系" data-page-node-id="PROF-SAVE-001">
@@ -46,19 +46,20 @@
           </button>
         </div>
         <div class="profile-path" id="profile-path" data-page-node-id="PROF-PATH-001" title="关系数据文件路径"></div>
-        <!-- 内嵌命名表单（默认隐藏），点 + 按钮时展开 -->
+        <!-- 重命名表单（默认隐藏），双击 tab 名时展开；+ 按钮不再展开它 -->
         <div class="profile-name-form hidden" id="profile-name-form" data-page-node-id="PROF-NAME-001">
           <input
             type="text"
             id="profile-name-input"
             class="profile-name-input"
-            placeholder="为这个关系起个名字"
+            placeholder="输入新的关系名"
             maxlength="60"
             data-page-node-id="PROF-NAME-IN-001"
           />
-          <button id="profile-name-ok" class="btn btn-primary btn-sm" type="button" data-page-node-id="PROF-NAME-OK-001">保存</button>
+          <button id="profile-name-ok" class="btn btn-primary btn-sm" type="button" data-page-node-id="PROF-NAME-OK-001">重命名</button>
           <button id="profile-name-cancel" class="btn btn-ghost btn-sm" type="button" data-page-node-id="PROF-NAME-CANCEL-001">取消</button>
         </div>
+        <div class="profile-hint">提示：双击标签名称可重命名关系</div>
       </section>
 
       <!-- 文件夹选择 -->

@@ -152,7 +152,14 @@
   color: var(--text-muted);
   word-break: break-all;
 }
-/* 内嵌命名表单：点 + 按钮时展开，默认隐藏 */
+/* v2.0.1：重命名入口提示（+ 已改为立即新建，不再弹表单） */
+.profile-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+/* 重命名表单：双击 tab 名时展开，默认隐藏 */
 .profile-name-form {
   display: flex;
   align-items: center;

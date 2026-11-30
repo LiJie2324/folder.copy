@@ -1,6 +1,6 @@
 {
   "name": "folder-diff",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "跨平台文件夹差异比对与同步工具 (Windows / macOS)，Tauri 2.0 实现",
   "private": true,
   "scripts": {

@@ -20,6 +20,9 @@ const state = {
   // 文件夹关系
   profiles: [],
   activeProfileId: null,  // 当前绑定的关系 id
+  // v2.0.1：命名表单的目标关系 id（双击 tab 名时记下）。
+  //   表单只负责"重命名"，不再承担"新建"，保存时按这个 id 改名。
+  renameProfileId: null,
   // v1.0.17：当前"UI 所属"的长任务（比对/拷贝/删除）。
   // 切换 tab 时置 null（作废），这样旧任务的进度事件和结果回写
   // 就不会再污染切换后的 tab 界面。
@@ -528,7 +531,8 @@ function renderProfileTabs() {
     tab.className = 'profile-tab' + (p.id === state.activeProfileId ? ' active' : '');
     tab.dataset.id = p.id;
     tab.setAttribute('role', 'tab');
-    tab.title = `${p.dir1}\n  →\n${p.dir2}`;
+    // tooltip 里带上「双击名称可重命名」的提示，避免重命名入口藏得太深
+    tab.title = `${p.name}\n源：${p.dir1 || '(未设置)'}\n目标：${p.dir2 || '(未设置)'}\n双击名称可重命名`;
 
     const name = document.createElement('span');
     name.className = 'tab-name';
@@ -581,7 +585,7 @@ function baseName(p) {
  * （v1.0.12 的"把第一个 tab 给修改了"、v1.0.13 的空槽串台、本次两个 bug）。
  *
  * 现在这里只做一件事：刷新 tab 列表和按钮状态。激活态只由
- * 点击 tab（activateProfile）和新建（profileNameOk）改变。
+ * 点击 tab（activateProfile）和新建（btnProfileAdd 立即创建）改变。
  *
  * 数据落盘由调用方另外调 persistDirsToActiveProfile()，且刻意不在这里调，
  * 避免 swap 场景下 refresh + force 写回两次并发写 profiles.json。
@@ -683,6 +687,27 @@ el.profileTabs.addEventListener('click', async (e) => {
   }
 });
 
+/** 双击 tab 名 → 重命名（v2.0.1 起，命名表单的唯一入口）。
+ *  用 dataset.id 直接定位，不依赖 activeProfileId：dblclick 前会先派发两次
+ *  click，activateProfile 内部会重建 tab DOM，旧节点可能已 detached。
+ */
+el.profileTabs.addEventListener('dblclick', (e) => {
+  const nameEl = e.target.closest('.tab-name');
+  if (!nameEl) return;
+  const tab = nameEl.closest('.profile-tab');
+  if (!tab || !tab.dataset.id) return;
+  e.stopPropagation();
+  const p = state.profiles.find((x) => x.id === tab.dataset.id);
+  if (!p) return;
+
+  state.renameProfileId = p.id;
+  el.profileNameInput.value = p.name;
+  el.profileNameForm.classList.remove('hidden');
+  el.profileNameInput.focus();
+  el.profileNameInput.select();
+  setStatus('✏️', `重命名关系"${p.name}"，输入新名字后按保存`);
+});
+
 /** 按 id 删除关系（可独立调用） */
 async function deleteProfileById(id) {
   if (!id) return;
@@ -716,50 +741,52 @@ async function deleteProfileById(id) {
   }
 }
 
-/** "+" 按钮：弹出内嵌命名表单，让用户给关系起名字
- * 始终可点。v1.0.13 起不再强制要求先选好两个文件夹——
- * 新建的关系可以是"空槽"（dir1/dir2 都为空），
- * 用户之后再去为它单独选目录即可。这样就避免了在 tab3 点击 + 后，
- * 新 tab 把 tab3 的源/目标目录也带过去。
+/** "+" 按钮（v2.0.1）：**立即**在末尾新建一个空槽关系并切换过去。
+ *
+ * 修复的 bug：旧实现点 + 只展开内嵌命名表单，既不创建 tab、也不切换、
+ * 更不清空界面 —— 源/目标输入框仍显示当前 tab 的目录，默认名还取当前
+ * tab 的目录名，用户看到的就是"在当前标签上修改"；随后点 💾（或误以为
+ * 表单里的"保存"就是新建）走的是 updateProfile(activeProfileId)，
+ * 结果把当前 tab 的配置替换了，而不是在最后新建一个。
+ *
+ * 现在："新建"与"命名/保存"彻底解耦 ——
+ *   1) 不依赖当前 tab 的任何目录状态（新建的是空槽），在任何 tab 上都能点
+ *   2) 立即 push 新关系 → activateProfile 切过去 → 界面清空、新 tab 高亮
+ *   3) 用户随后在新 tab 上选源/目标即可；想改名就双击 tab 名
  */
-el.btnProfileAdd.addEventListener('click', (e) => {
+el.btnProfileAdd.addEventListener('click', async (e) => {
   e.stopPropagation(); // 防止冒泡到 #profile-tabs 的事件委托器
-  // 只校验"用户填了源但没填目标"或"反过来"这种半成品状态——
-  // 这种情况下保存会破坏关系语义，提示用户先清干净或选完整。
-  if (!!state.dir1 !== !!state.dir2) {
-    if (state.dir1 && !state.dir2) {
-      setStatus('⚠️', '当前已选源文件夹但未选目标，请在比对区处理后再添加，或先重置');
-    } else {
-      setStatus('⚠️', '当前已选目标文件夹但未选源，请在比对区处理后再添加，或先重置');
+  if (window.__busy) return;
+  cancelProfileNameForm(); // 收起可能残留的重命名表单
+
+  // 默认名按序号递增，与后端 profile_save 的兜底规则一致
+  const defaultName = `新建关系 ${state.profiles.length + 1}`;
+  try {
+    // 关键：dir1/dir2 传 null → 新关系以"空槽"落盘，不带当前 tab 的目录
+    const res = await window.api.saveProfile(defaultName, null, null);
+    if (!res || !res.profile || !res.profile.id) {
+      throw new Error('后端未返回新关系 id');
     }
-    return;
+    // 重新拉一次列表，保证 UI 与磁盘一致（含 filePath 供状态栏显示）
+    const data = await window.api.listProfiles();
+    state.profiles = data.profiles || [];
+    state.__profileFilePath = data.filePath || '';
+    // activateProfile 会清空 dir1/dir2、清空比对结果、刷新 tab 列表、
+    // 写 lastUsedProfile，并给出「已新建关系…请为它选择两个文件夹」提示
+    await activateProfile(res.profile.id);
+  } catch (err) {
+    setStatus('❌', `新建关系失败：${err.message}`);
   }
-  // 当两边都选好了：禁止创建指向同一目录的关系
-  if (state.dir1 && state.dir1 === state.dir2) {
-    setStatus('⚠️', '源和目标不能是同一个文件夹');
-    return;
-  }
-  // 展开内嵌命名表单，预填默认值并自动 focus
-  // 默认名规则：当前已选两个就用「A → B」，否则用「新建关系」
-  const defaultName = state.dir1 && state.dir2
-    ? `${baseName(state.dir1)} → ${baseName(state.dir2)}`
-    : `新建关系`;
-  el.profileNameInput.value = defaultName;
-  el.profileNameForm.classList.remove('hidden');
-  el.profileNameInput.focus();
-  el.profileNameInput.select();
-  setStatus('✏️', '请输入关系名字，然后按保存');
 });
 
-/** 命名表单：保存按钮
- * v1.0.13 行为变更：
- *   不再把当前选中的 dir1/dir2 一并保存到新 profile，避免"在 tab3 添加，
- *   新 tab 居然还显示 tab3 的目录"的串台问题。新 profile 存空槽，
- *   然后调用 activateProfile 把它激活——UI 上 dir1/dir2 输入框会被清空。
- *   关系文件里这个新槽的 dir1/dir2 字段也写 null，下次启动照样是空槽。
+/** 命名表单：保存按钮（v2.0.1 起改为「重命名」）
  *
- * 向后兼容：旧版本拿到的 profile.dir1/dir2 仍是非空字符串，
- *   activateProfile 内部已经用 `|| ''` 安全处理，行为不变。
+ * 表单的唯一入口是双击 tab 名，目标 id 记在 state.renameProfileId。
+ * 这里**只改名字**，绝不新建关系，也绝不碰别的 tab。
+ *
+ * 注意：后端 profile_update 会用传入的 dir1/dir2 直接覆盖存储值，
+ * 而 api.js 里 `dir1 || null` 会把空值转成 null。所以必须把该关系
+ * 当前的目录原样回传，否则重命名会把已设好的目录清空。
  */
 el.profileNameOk.addEventListener('click', async () => {
   const name = (el.profileNameInput.value || '').trim();
@@ -768,19 +795,29 @@ el.profileNameOk.addEventListener('click', async () => {
     el.profileNameInput.focus();
     return;
   }
+  const id = state.renameProfileId || state.activeProfileId;
+  const p = id ? state.profiles.find((x) => x.id === id) : null;
+  if (!p) {
+    setStatus('⚠️', '未找到要重命名的关系');
+    cancelProfileNameForm();
+    return;
+  }
+  if (p.name === name) { // 没改名，直接收起
+    cancelProfileNameForm();
+    return;
+  }
   try {
-    // 关键：不传当前 tab 的目录。新 profile 直接以空槽形式落盘并激活
-    const res = await window.api.saveProfile(name, null, null);
-    // 把列表重新拉一次，确保 UI 与磁盘一致（包括 filePath 给状态栏显示）
+    // dir1/dir2 原样回传 → 后端只改 name，目录保持不变
+    await window.api.updateProfile(p.id, name, p.dir1, p.dir2);
     const data = await window.api.listProfiles();
     state.profiles = data.profiles || [];
     state.__profileFilePath = data.filePath || '';
     cancelProfileNameForm();
-    // 用统一的 activateProfile 切换激活态——它会把输入框清空、刷新状态栏
-    await activateProfile(res.profile.id);
-    // 已经是「已新建关系，请为它选择两个文件夹」状态，setStatus 已在里面做过
+    renderProfileTabs();
+    updateButtons();
+    setStatus('✏️', `关系已重命名为"${name}"`);
   } catch (err) {
-    setStatus('❌', `保存关系失败：${err.message}`);
+    setStatus('❌', `重命名失败：${err.message}`);
   }
 });
 
@@ -801,6 +838,7 @@ el.profileNameInput.addEventListener('keydown', (e) => {
 function cancelProfileNameForm() {
   el.profileNameForm.classList.add('hidden');
   el.profileNameInput.value = '';
+  state.renameProfileId = null;
 }
 
 /** 💾 按钮（v1.0.15）：把 state.dir1/dir2 写回当前激活的关系
@@ -811,8 +849,9 @@ function cancelProfileNameForm() {
  *   - 点 💾 → 调 profile:update 把 dir1/dir2 写回 profile 的数据
  *   - 写回后切走再切回，UI 输入框显示的才是修改后的值
  *
- * 与 `+` 按钮的关系：+ 永远"新建空槽"，💾 永远"保存当前 tab 的修改"，
- * 两个语义清晰分开，不混用。
+ * 与 `+` 按钮的关系（v2.0.1）：+ 立即在末尾新建空槽 tab 并切过去，
+ * 💾 永远"保存当前 tab 的修改"，双击 tab 名可重命名。三者语义分开，不混用。
+ * 因为 + 已经把 activeProfileId 切到新 tab，💾 不可能再误改到旧 tab 上。
  */
 el.btnProfileSave.addEventListener('click', async () => {
   if (window.__busy) return;
