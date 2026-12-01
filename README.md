@@ -38,60 +38,58 @@ npm run dev        # = tauri dev
 npm test           # 忽略规则引擎 + profile JSON 兼容性测试
 ```
 
-## 🖥 本地构建与发布（2026-12-01 起全本地）
+## 📦 发版（GitHub Actions 自动构建）
 
-> 仓库的 GitHub Actions 已关闭，**不再有任何 CI 构建**。所有产物在本机生成，
-> 只有最后上传到 Release 时会访问 GitHub API（不跑 runner，零费用）。
+> 仓库为 **public**，标准 GitHub-hosted runner（macos-latest / windows-latest / ubuntu-latest）
+> 在 public 仓库**免费且不限量**，不消耗账户额度。推 `v*` tag 即自动构建并发布 Release。
 
-| 命令 | 执行机器 | 产物（统一进 `dist/`） |
-|------|---------|----------------------|
-| `npm run build:local:mac` | macOS | `Folder.Diff_<ver>_universal.dmg`、`.app.zip` |
-| `npm run build:local:win` | **Windows 机器** | `Folder.Diff.<ver>.portable.exe` |
-| `npm run release:local` | 任一（三个资产汇总后） | 上传/创建 GitHub Release |
-
-底层裸命令（不带产物改名/打包）仍可用：
-```bash
-npm run build:mac   # tauri build --bundles app,dmg（当前架构）
-npm run build:win   # tauri build --no-bundle
-```
-
-`build:local:*` 会自动做三件 CI 原来做的事：补齐 Rust target、构建、**产物改名 + `.app` 打包 zip**。
-`dist/` 已被 `.gitignore` 忽略，不会误提交。
-
-### 发布新版本完整流程
+### 发布新版本（主流程）
 
 ```bash
-# 1. 升版本（三处同步）+ 自检 + 提交
+# 1. 升版本：三处同步改
 #    src-tauri/tauri.conf.json / package.json / src-tauri/Cargo.toml
+
+# 2. 自检
 node --check src/renderer.js && node --check src/js/api.js
-npm test
-git add . && git commit -m "fix: ..." && git push origin main
+npm test            # cargo test --lib，8 个单测
 
-# 2. 本机 Mac 构建 macOS 产物
-npm run build:local:mac
+# 3. 提交并推送 tag（tag 名必须带 v，如 v2.0.2）
+git add . && git commit -m "fix: ..."
+git push origin main
+git tag v2.0.2 && git push origin v2.0.2
 
-# 3. 切到 Windows 机器（同一版本的代码），构建 exe
-npm run build:local:win
-#    把生成的 exe 拷回 Mac 的 dist/，或把 mac 的两个资产拷到 Windows 汇总
-
-# 4. 上传 Release（会校验三个资产齐全，缺一个直接拒绝）
-npm run release:local
+# 4. CI 自动跑：macOS universal + Windows portable + 汇总发布
+gh run watch <run-id> --exit-status
 
 # 5. 验证
-gh release view v<版本> --json assets -q '.assets[].name'
+gh release view v2.0.2 --json assets -q '.assets[].name'
 ```
 
-> 网络提示：本机 `https_proxy` 失效报 `502` 时，给 `git push` / `npm run release:local`
-> 前置 `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY` 直连即可，不改全局配置。
+也可在 Actions 页手动 `Run workflow`（`workflow_dispatch`），tag 名会动态取自 `tauri.conf.json` 的 version。
 
-### 本地构建的环境要求
+> 网络提示：本机 `https_proxy` 失效报 `502` 时，给 `git push` / `gh` 命令前置
+> `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY` 直连即可，不改全局配置。
 
-- macOS universal 需要两个 Rust target：`aarch64-apple-darwin` + `x86_64-apple-darwin`
-  （`build-mac.sh` 会自动 `rustup target add` 补齐）
-- Windows 需要 Node.js >= 20、Rust MSVC toolchain、MSVC Build Tools、WebView2
-- **Windows exe 无法在 macOS 上产出**：Tauri 的 Windows bundle 依赖 MSVC/WebView2，
-  交叉编译不可用，必须在 Windows 机器上构建
-- macOS 打 dmg 时 `hdiutil` 需挂载卷；在沙箱环境中会报「操作不被允许」，用普通终端执行即可
+### CI 会做的三件事
+
+1. `build-mac`：`tauri build --target universal-apple-darwin --bundles app,dmg` + 打包 `.app.zip`
+2. `build-win`：`tauri build --no-bundle` → 定位真实产物并改名为 `Folder.Diff.<ver>.portable.exe`
+3. `release`：汇总两个 artifact，`gh release create/upload`（已存在则 `--clobber` 覆盖资产）
+
+### 备用：本地构建（离线 / CI 不可用时）
+
+`scripts/` 下保留了与 CI 等价的本地脚本，产物统一进 `dist/`（已被 `.gitignore` 忽略）：
+
+| 命令 | 执行机器 | 产物 |
+|------|---------|------|
+| `npm run build:local:mac` | macOS | `Folder.Diff_<ver>_universal.dmg`、`.app.zip` |
+| `npm run build:local:win` | **Windows 机器** | `Folder.Diff.<ver>.portable.exe` |
+| `npm run release:local` | 三资产汇总后任一 | 上传/创建 GitHub Release |
+
+`release:local` 会严格校验三个精确文件名齐全，缺一个直接拒绝且不会联网。
+本地构建的约束：universal 需 `aarch64-apple-darwin` + `x86_64-apple-darwin` 两个 target
+（脚本自动 `rustup target add` 补齐）；**Windows exe 无法在 macOS 上产出**，必须在 Windows
+机器上构建；macOS 打 dmg 时 `hdiutil` 需挂载卷，沙箱环境会报「操作不被允许」，用普通终端执行。
 
 ### 产物清单
 
@@ -106,7 +104,7 @@ gh release view v<版本> --json assets -q '.assets[].name'
 - 当前未配置 Apple 开发者证书 / Windows 代码签名证书，构建产物为**未签名**版本
 - macOS 首次打开可能需要「系统设置 → 隐私与安全性 → 仍要打开」确认
 - Windows 便携 exe 依赖系统 WebView2 运行时（Win11 内置；Win10 缺失时 Tauri 会引导安装）
-- `.github/workflows/release.yml` 已停用，仅保留作历史参考，请勿重新启用
+- **public 仓库**：源码与完整 git 历史公开；标准 runner 免费，但 larger runners 仍收费（本工作流未使用）
 
 ## 📖 使用说明
 
@@ -223,11 +221,12 @@ folder-diff/
 │       ├── store.rs          # 数据目录解析 + profiles/ignore 持久化 + v1.x 数据迁移
 │       └── tasks.rs          # 可取消任务机制（切 tab 取消长任务）
 ├── tools/make-icons.py       # 图标生成脚本
-├── scripts/                  # 本地构建与发布（替代已停用的 GitHub Actions）
+├── scripts/                  # 本地构建与发布（CI 不可用时的备用路径）
 │   ├── build-mac.sh          # macOS universal dmg + app.zip
 │   ├── build-win.ps1         # Windows portable exe
 │   └── release.sh            # 汇总 dist/ 三资产并上传 Release
-├── dist/                     # 本地产物（.gitignore 忽略）
+├── .github/workflows/release.yml  # CI 自动构建（public 仓库，标准 runner 免费）
+├── dist/                     # 本地备用产物（.gitignore 忽略）
 └── README.md
 ```
 
