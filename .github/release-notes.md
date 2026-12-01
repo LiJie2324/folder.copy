@@ -2,7 +2,7 @@
 
 - `Folder.Diff.<版本>.portable.exe` (Windows，约 6 MB) — **便携版单文件**，双击即可运行，无需安装
 - `Folder.Diff_<版本>_universal.dmg` (macOS，约 5 MB) — 磁盘镜像（universal：同时支持 Intel 与 Apple Silicon）
-- `Folder Diff_<版本>_universal.app.zip` (macOS，约 5 MB) — 解压即用的 .app 压缩包
+- `Folder.Diff_<版本>_universal.app.zip` (macOS，约 5 MB) — 解压即用的 .app 压缩包
 
 > 体积对比：Electron 版安装包约 128 MB，Tauri 2 版缩到 5–6 MB（瘦身约 95%），因为不再内嵌 Chromium 与 Node.js。
 
@@ -15,10 +15,10 @@ v2.0.0 起采用 Tauri 2.0 构建，Windows 便携版是**真正的单文件 exe
 
 ## 高级用法
 
-命令行参数指定数据目录：
+命令行参数指定数据目录（用你下载的 exe 实际文件名）：
 
 ```
-Folder.Diff.exe --userdata-dir=D:\MyData
+Folder.Diff.<版本>.portable.exe --userdata-dir=D:\MyData
 ```
 
 或设置环境变量 `FOLDER_DIFF_DATA_DIR`。

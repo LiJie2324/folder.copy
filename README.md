@@ -38,70 +38,75 @@ npm run dev        # = tauri dev
 npm test           # 忽略规则引擎 + profile JSON 兼容性测试
 ```
 
-### 打包发布
+## 🖥 本地构建与发布（2026-12-01 起全本地）
 
-**macOS**（.app + .dmg）：
+> 仓库的 GitHub Actions 已关闭，**不再有任何 CI 构建**。所有产物在本机生成，
+> 只有最后上传到 Release 时会访问 GitHub API（不跑 runner，零费用）。
+
+| 命令 | 执行机器 | 产物（统一进 `dist/`） |
+|------|---------|----------------------|
+| `npm run build:local:mac` | macOS | `Folder.Diff_<ver>_universal.dmg`、`.app.zip` |
+| `npm run build:local:win` | **Windows 机器** | `Folder.Diff.<ver>.portable.exe` |
+| `npm run release:local` | 任一（三个资产汇总后） | 上传/创建 GitHub Release |
+
+底层裸命令（不带产物改名/打包）仍可用：
 ```bash
-npm run build:mac
+npm run build:mac   # tauri build --bundles app,dmg（当前架构）
+npm run build:win   # tauri build --no-bundle
 ```
 
-**Windows**（`--no-bundle` 产出单文件便携 exe，双击即用）：
-```bash
-npm run build:win
-```
+`build:local:*` 会自动做三件 CI 原来做的事：补齐 Rust target、构建、**产物改名 + `.app` 打包 zip**。
+`dist/` 已被 `.gitignore` 忽略，不会误提交。
 
-产物位置：`src-tauri/target/release/bundle/`（安装包）与 `src-tauri/target/release/`（裸 exe）。
-
-## 🤖 自动化构建（GitHub Actions）
-
-项目已配置 GitHub Actions 工作流（`.github/workflows/release.yml`），在推送版本 tag 时自动构建 Windows + macOS 安装包并发布到 GitHub Release。
-
-### 触发方式
-
-| 触发方式 | 行为 | 产物位置 |
-|---------|------|---------|
-| 推送 `v*` 标签（如 `v1.0.0`） | 自动构建 + **自动发布** Release | GitHub Releases 页面 |
-| Actions 页面手动触发 `workflow_dispatch` | 仅构建 | Actions run 页 Artifacts 区域 |
-
-### 发布新版本
+### 发布新版本完整流程
 
 ```bash
-# 1. 提交所有改动
-git add .
-git commit -m "release: v1.0.1"
+# 1. 升版本（三处同步）+ 自检 + 提交
+#    src-tauri/tauri.conf.json / package.json / src-tauri/Cargo.toml
+node --check src/renderer.js && node --check src/js/api.js
+npm test
+git add . && git commit -m "fix: ..." && git push origin main
 
-# 2. 创建并推送 tag（必须以 v 开头）
-git tag v1.0.1
-git push origin main
-git push origin v1.0.1
+# 2. 本机 Mac 构建 macOS 产物
+npm run build:local:mac
+
+# 3. 切到 Windows 机器（同一版本的代码），构建 exe
+npm run build:local:win
+#    把生成的 exe 拷回 Mac 的 dist/，或把 mac 的两个资产拷到 Windows 汇总
+
+# 4. 上传 Release（会校验三个资产齐全，缺一个直接拒绝）
+npm run release:local
+
+# 5. 验证
+gh release view v<版本> --json assets -q '.assets[].name'
 ```
 
-推送 tag 后 GitHub Actions 会自动：
-1. **并行**在 `macos-latest` runner 上构建 macOS universal（.app + dmg + zip）
-2. **并行**在 `windows-latest` runner 上构建 Windows 便携单文件 exe（`--no-bundle`）
-3. **汇总**到 Release 页面，自动生成 release notes
+> 网络提示：本机 `https_proxy` 失效报 `502` 时，给 `git push` / `npm run release:local`
+> 前置 `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY` 直连即可，不改全局配置。
+
+### 本地构建的环境要求
+
+- macOS universal 需要两个 Rust target：`aarch64-apple-darwin` + `x86_64-apple-darwin`
+  （`build-mac.sh` 会自动 `rustup target add` 补齐）
+- Windows 需要 Node.js >= 20、Rust MSVC toolchain、MSVC Build Tools、WebView2
+- **Windows exe 无法在 macOS 上产出**：Tauri 的 Windows bundle 依赖 MSVC/WebView2，
+  交叉编译不可用，必须在 Windows 机器上构建
+- macOS 打 dmg 时 `hdiutil` 需挂载卷；在沙箱环境中会报「操作不被允许」，用普通终端执行即可
 
 ### 产物清单
 
-| 平台 | 格式 | 架构 |
-|------|------|------|
-| macOS | `.dmg` + `.app.zip` | universal（x64 + arm64 合一） |
-| Windows | `.portable.exe`（单文件便携版） | x64 |
-
-### 自定义触发
-
-如果想手动构建但不发布（如验证 CI 是否正常）：
-1. 进入 GitHub 仓库的 **Actions** 页面
-2. 选择左侧 **Release Build** workflow
-3. 点击 **Run workflow** → **Run workflow**
-4. 等待构建完成后在 run 页面底部 **Artifacts** 区下载
+| 平台 | 文件名 | 架构 |
+|------|--------|------|
+| macOS | `Folder.Diff_<ver>_universal.dmg` | universal（x64 + arm64 合一） |
+| macOS | `Folder.Diff_<ver>_universal.app.zip` | universal，解压即用 |
+| Windows | `Folder.Diff.<ver>.portable.exe` | x64，单文件便携 |
 
 ### 注意事项
 
 - 当前未配置 Apple 开发者证书 / Windows 代码签名证书，构建产物为**未签名**版本
 - macOS 首次打开可能需要「系统设置 → 隐私与安全性 → 仍要打开」确认
 - Windows 便携 exe 依赖系统 WebView2 运行时（Win11 内置；Win10 缺失时 Tauri 会引导安装）
-- 如需启用签名，在 workflow 中添加对应 secrets 即可（如 `APPLE_CERTIFICATE_P12` 等）
+- `.github/workflows/release.yml` 已停用，仅保留作历史参考，请勿重新启用
 
 ## 📖 使用说明
 
@@ -218,6 +223,11 @@ folder-diff/
 │       ├── store.rs          # 数据目录解析 + profiles/ignore 持久化 + v1.x 数据迁移
 │       └── tasks.rs          # 可取消任务机制（切 tab 取消长任务）
 ├── tools/make-icons.py       # 图标生成脚本
+├── scripts/                  # 本地构建与发布（替代已停用的 GitHub Actions）
+│   ├── build-mac.sh          # macOS universal dmg + app.zip
+│   ├── build-win.ps1         # Windows portable exe
+│   └── release.sh            # 汇总 dist/ 三资产并上传 Release
+├── dist/                     # 本地产物（.gitignore 忽略）
 └── README.md
 ```
 

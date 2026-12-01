@@ -9,6 +9,9 @@
     "build": "tauri build",
     "build:mac": "tauri build --bundles app,dmg",
     "build:win": "tauri build --no-bundle",
+    "build:local:mac": "bash scripts/build-mac.sh",
+    "build:local:win": "powershell -ExecutionPolicy Bypass -File scripts/build-win.ps1",
+    "release:local": "bash scripts/release.sh",
     "build:icons": "python3 tools/make-icons.py",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml --lib"
   },

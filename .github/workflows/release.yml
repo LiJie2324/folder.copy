@@ -1,12 +1,14 @@
 name: Release Build (Tauri)
 
-# 触发条件：
-#   - 推送形如 v* 的 tag（如 v2.0.0）时自动构建并发布 GitHub Release
-#   - 在 Actions 页面手动触发时也会构建并发布（tag 名动态取自 tauri.conf.json 的 version）
+# ⚠️ 已停用（2026-12-01 起）
+# 仓库的 GitHub Actions 已关闭，发版构建全部改为本地执行，见 scripts/ 与
+# .workbuddy/skills/folder-copy-release/SKILL.md「本地发版流程」：
+#   npm run build:local:mac   → dist/ 下 universal dmg + app.zip
+#   npm run build:local:win   → dist/ 下 portable exe（需在 Windows 机器上执行）
+#   npm run release:local     → 本地 gh 上传三个资产到 Release
+# 本文件仅保留作历史参考，不要重新启用；保留自动推 tag 触发会产生 hosted runner 费用。
+# 因此下面的 on 只保留手动触发（且 Actions 已在仓库设置层关闭，实际不会运行）。
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
